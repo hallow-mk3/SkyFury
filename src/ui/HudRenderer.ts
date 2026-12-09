@@ -1,0 +1,581 @@
+import * as THREE from 'three';
+import type { EnemyEntity, HitIndicator, HomingMissile, SecondaryWeaponId, Torpedo } from '../types';
+
+export interface HudFrameData {
+  playerPos: THREE.Vector3;
+  playerQuat: THREE.Quaternion;
+  speed: number;
+  maxSpeed: number;
+  afterburner: boolean;
+  altitude: number;
+  pitchDeg: number;
+  rollDeg: number;
+  headingDeg: number;
+  hp: number;
+  maxHp: number;
+  carrierPos: THREE.Vector3;
+  carrierHp: number;
+  carrierMaxHp: number;
+  enemies: EnemyEntity[];
+  torpedoes: Torpedo[];
+  wingmanPos: THREE.Vector3 | null;
+  lockedTargetId: number | null;
+  multiLockIds: number[];
+  lockProgress: number; // 0..1
+  activeWeapon: SecondaryWeaponId;
+  incomingMissiles: HomingMissile[];
+  hitIndicators: HitIndicator[];
+  rearming: boolean;
+  camera: THREE.PerspectiveCamera;
+  mouseNormX: number;
+  mouseNormY: number;
+  mouseSteerActive: boolean;
+  hitMarkerTimer: number;
+}
+
+export class HudRenderer {
+  private hudCanvas: HTMLCanvasElement;
+  private hudCtx: CanvasRenderingContext2D;
+  private radarCanvas: HTMLCanvasElement;
+  private radarCtx: CanvasRenderingContext2D;
+  private tmpVec = new THREE.Vector3();
+  private tmpVec2 = new THREE.Vector3();
+
+  constructor(hudCanvas: HTMLCanvasElement, radarCanvas: HTMLCanvasElement) {
+    this.hudCanvas = hudCanvas;
+    this.hudCtx = hudCanvas.getContext('2d')!;
+    this.radarCanvas = radarCanvas;
+    this.radarCtx = radarCanvas.getContext('2d')!;
+    this.resize();
+  }
+
+  public resize(): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.hudCanvas.width = window.innerWidth * dpr;
+    this.hudCanvas.height = window.innerHeight * dpr;
+    this.hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const rSize = 176;
+    this.radarCanvas.width = rSize * dpr;
+    this.radarCanvas.height = rSize * dpr;
+    this.radarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  public render(data: HudFrameData, time: number): void {
+    this.renderMainHud(data, time);
+    this.renderRadar(data, time);
+  }
+
+  private renderMainHud(data: HudFrameData, time: number): void {
+    const ctx = this.hudCtx;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    ctx.clearRect(0, 0, w, h);
+
+    const hudGreen = '#4ef2a1';
+    const hudDim = 'rgba(78, 242, 161, 0.42)';
+    const warnAmber = '#ffbe3d';
+    const alertRed = '#ff4757';
+
+    ctx.save();
+    ctx.strokeStyle = hudGreen;
+    ctx.fillStyle = hudGreen;
+    ctx.font = '600 12px "JetBrains Mono", "Consolas", monospace';
+    ctx.lineWidth = 1.6;
+
+    // 1. Artificial Horizon / Pitch Ladder (subtle, clipped center)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - 170, cy - 140, 340, 280);
+    ctx.clip();
+
+    ctx.translate(cx, cy);
+    ctx.rotate(-THREE.MathUtils.degToRad(data.rollDeg));
+
+    const pxPerDeg = 4.2;
+    const pitchOffset = data.pitchDeg * pxPerDeg;
+    ctx.strokeStyle = hudDim;
+    ctx.fillStyle = hudDim;
+    ctx.lineWidth = 1.2;
+
+    for (let deg = -60; deg <= 60; deg += 10) {
+      const y = pitchOffset - deg * pxPerDeg;
+      if (Math.abs(y) > 150) continue;
+      if (deg === 0) {
+        // Horizon line
+        ctx.beginPath();
+        ctx.moveTo(-115, y);
+        ctx.lineTo(-32, y);
+        ctx.moveTo(32, y);
+        ctx.lineTo(115, y);
+        ctx.stroke();
+      } else {
+        const half = 48;
+        ctx.beginPath();
+        if (deg < 0) ctx.setLineDash([5, 4]);
+        else ctx.setLineDash([]);
+        ctx.moveTo(-half, y);
+        ctx.lineTo(-22, y);
+        ctx.moveTo(22, y);
+        ctx.lineTo(half, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillText(`${deg}`, -half - 24, y + 4);
+      }
+    }
+    ctx.restore();
+
+    // 2. Center Bore Reticle & Seeker Ring
+    ctx.strokeStyle = hudGreen;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, cy);
+    ctx.lineTo(cx - 5, cy);
+    ctx.moveTo(cx + 5, cy);
+    ctx.lineTo(cx + 14, cy);
+    ctx.moveTo(cx, cy - 14);
+    ctx.lineTo(cx, cy - 5);
+    ctx.moveTo(cx, cy + 5);
+    ctx.lineTo(cx, cy + 14);
+    ctx.stroke();
+
+    // Hit marker flash
+    if (data.hitMarkerTimer > 0) {
+      ctx.strokeStyle = '#ff6b6b';
+      ctx.lineWidth = 2.2;
+      const r1 = 8;
+      const r2 = 17;
+      ctx.beginPath();
+      ctx.moveTo(cx - r2, cy - r2); ctx.lineTo(cx - r1, cy - r1);
+      ctx.moveTo(cx + r2, cy - r2); ctx.lineTo(cx + r1, cy - r1);
+      ctx.moveTo(cx - r2, cy + r2); ctx.lineTo(cx - r1, cy + r1);
+      ctx.moveTo(cx + r2, cy + r2); ctx.lineTo(cx + r1, cy + r1);
+      ctx.stroke();
+    }
+
+    // Seeker circle
+    const seekerRadius = Math.min(w, h) * 0.16;
+    ctx.strokeStyle = data.lockProgress >= 1 ? alertRed : 'rgba(78, 242, 161, 0.25)';
+    ctx.lineWidth = data.lockProgress >= 1 ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.setLineDash([8, 6]);
+    ctx.arc(cx, cy, seekerRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Mouse steering cursor indicator
+    if (data.mouseSteerActive) {
+      const mx = cx + data.mouseNormX * (w * 0.35);
+      const my = cy + data.mouseNormY * (h * 0.35);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(mx, my, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 3. Speed & Altitude Tapes
+    const speedKnots = Math.round(data.speed * 3.4);
+    const altFeet = Math.max(0, Math.round(data.altitude * 12));
+
+    // Left: Speed Box
+    const spdX = cx - 235;
+    ctx.strokeStyle = hudGreen;
+    ctx.fillStyle = 'rgba(8, 20, 30, 0.55)';
+    ctx.fillRect(spdX - 72, cy - 18, 72, 36);
+    ctx.strokeRect(spdX - 72, cy - 18, 72, 36);
+    ctx.fillStyle = data.afterburner ? warnAmber : hudGreen;
+    ctx.font = '700 15px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${speedKnots}`, spdX - 8, cy + 5);
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.fillStyle = hudDim;
+    ctx.fillText(data.afterburner ? 'A/B KTS' : 'SPD KTS', spdX - 8, cy + 28);
+
+    // Right: Altitude Box
+    const altX = cx + 235;
+    ctx.fillStyle = 'rgba(8, 20, 30, 0.55)';
+    ctx.fillRect(altX, cy - 18, 76, 36);
+    ctx.strokeStyle = altFeet < 180 ? alertRed : hudGreen;
+    ctx.strokeRect(altX, cy - 18, 76, 36);
+    ctx.fillStyle = altFeet < 180 ? alertRed : hudGreen;
+    ctx.font = '700 15px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${altFeet}`, altX + 8, cy + 5);
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.fillStyle = hudDim;
+    ctx.fillText('ALT FT', altX + 8, cy + 28);
+
+    // Top Heading Ribbon
+    ctx.textAlign = 'center';
+    ctx.font = '700 13px "JetBrains Mono", monospace';
+    ctx.fillStyle = hudGreen;
+    const hdgStr = String(Math.round(data.headingDeg)).padStart(3, '0');
+    ctx.fillText(`HDG ${hdgStr}°`, cx, 36);
+
+    // 4. Carrier Marker + Glideslope Approach + Wingman Marker
+    const carrierDist = data.carrierPos.distanceTo(data.playerPos);
+    this.projectPoint(data.carrierPos.clone().add(new THREE.Vector3(0, 38, 0)), data.camera, w, h, (sx, sy, inFront, dist) => {
+      if (!inFront) return;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(sx - 10, sy - 10, 20, 20);
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`CVN-68 ${(dist / 1000).toFixed(1)}km`, sx, sy - 14);
+      if (carrierDist < 680 && data.altitude < 120 && !data.rearming) {
+        ctx.fillStyle = '#4ef2a1';
+        ctx.fillText('TRAP APPROACH — FLY DECK FOR FULL REARM', sx, sy + 24);
+      }
+    });
+
+    if (data.wingmanPos) {
+      this.projectPoint(data.wingmanPos, data.camera, w, h, (sx, sy, inFront) => {
+        if (!inFront || sx < 30 || sx > w - 30 || sy < 30 || sy > h - 30) return;
+        ctx.strokeStyle = '#5bc0eb';
+        ctx.fillStyle = '#5bc0eb';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 10);
+        ctx.lineTo(sx + 8, sy + 6);
+        ctx.lineTo(sx - 8, sy + 6);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('VIPER-2', sx, sy - 14);
+      });
+    }
+
+    // Surface Torpedo markers
+    for (const torp of data.torpedoes) {
+      this.projectPoint(torp.position, data.camera, w, h, (sx, sy, inFront, dist) => {
+        if (!inFront) return;
+        ctx.strokeStyle = '#ef4444';
+        ctx.fillStyle = '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 9); ctx.lineTo(sx + 9, sy); ctx.lineTo(sx, sy + 9); ctx.lineTo(sx - 9, sy);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.font = '700 9.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`TORPEDO ${Math.round(dist)}m`, sx, sy - 13);
+      });
+    }
+
+    // 5. Enemy Brackets + Lock Diamond + Multi-Lock + Lead Pipper
+    let nearestOffscreen: { angle: number; label: string; dist: number; locked: boolean } | null = null;
+
+    for (const enemy of data.enemies) {
+      const isPrimaryLocked = enemy.id === data.lockedTargetId;
+      const isMultiLocked = data.activeWeapon === 'salvo' && data.multiLockIds.includes(enemy.id);
+      const isLocked = isPrimaryLocked || isMultiLocked;
+      const dist = enemy.position.distanceTo(data.playerPos);
+
+      this.projectPoint(enemy.position, data.camera, w, h, (sx, sy, inFront) => {
+        const margin = 46;
+        const onScreen = inFront && sx >= margin && sx <= w - margin && sy >= margin && sy <= h - margin;
+
+        if (!onScreen) {
+          const dir = enemy.position.clone().sub(data.playerPos).applyQuaternion(data.playerQuat.clone().invert());
+          const ang = Math.atan2(dir.x, -dir.y);
+          if (!nearestOffscreen || isLocked || (!nearestOffscreen.locked && dist < nearestOffscreen.dist)) {
+            nearestOffscreen = { angle: ang, label: enemy.label, dist, locked: isLocked };
+          }
+          return;
+        }
+
+        const color = isMultiLocked
+          ? '#f43f5e'
+          : isPrimaryLocked
+            ? data.lockProgress >= 1
+              ? alertRed
+              : warnAmber
+            : enemy.kind === 'b2'
+              ? '#fb923c'
+              : enemy.kind === 'submarine'
+                ? '#38bdf8'
+                : hudGreen;
+
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = isLocked ? 2 : 1.4;
+
+        // Target box
+        const bs = isLocked ? 22 : 16;
+        const cl = 6;
+        ctx.beginPath();
+        // 4 corners
+        ctx.moveTo(sx - bs, sy - bs + cl); ctx.lineTo(sx - bs, sy - bs); ctx.lineTo(sx - bs + cl, sy - bs);
+        ctx.moveTo(sx + bs - cl, sy - bs); ctx.lineTo(sx + bs, sy - bs); ctx.lineTo(sx + bs, sy - bs + cl);
+        ctx.moveTo(sx - bs, sy + bs - cl); ctx.lineTo(sx - bs, sy + bs); ctx.lineTo(sx - bs + cl, sy + bs);
+        ctx.moveTo(sx + bs - cl, sy + bs); ctx.lineTo(sx + bs, sy + bs); ctx.lineTo(sx + bs, sy + bs - cl);
+        ctx.stroke();
+
+        // Lock diamond animation
+        if (isLocked) {
+          const prog = isMultiLocked ? 1 : data.lockProgress;
+          const diamondSize = 28 - prog * 10;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(Math.PI / 4);
+          ctx.strokeStyle = prog >= 1 && Math.floor(time * 10) % 2 === 0 ? '#ffffff' : color;
+          ctx.strokeRect(-diamondSize, -diamondSize, diamondSize * 2, diamondSize * 2);
+          ctx.restore();
+
+          if (isPrimaryLocked) {
+            // Cannon lead pipper for primary target
+            const bulletSpeed = 520;
+            const leadTime = Math.min(1.6, dist / bulletSpeed);
+            const leadPos = enemy.position.clone().addScaledVector(enemy.velocity, leadTime);
+            this.projectPoint(leadPos, data.camera, w, h, (lx, ly, lFront) => {
+              if (!lFront) return;
+              ctx.strokeStyle = '#fde047';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(sx, sy);
+              ctx.lineTo(lx, ly);
+              ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+              ctx.stroke();
+            });
+          }
+        }
+
+        // Label + distance + HP bar
+        ctx.font = enemy.isBoss ? '800 11px "JetBrains Mono", monospace' : '600 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        const distTxt = dist > 999 ? `${(dist / 1000).toFixed(1)}km` : `${Math.round(dist)}m`;
+        const bossPrefix = enemy.isBoss ? 'ACE BOSS // ' : '';
+        ctx.fillText(`${bossPrefix}${enemy.label} ${distTxt}`, sx, sy - bs - 7);
+
+        if (isMultiLocked) {
+          ctx.fillStyle = '#f43f5e';
+          ctx.fillText('MULTI-LOCK', sx, sy + bs + 22);
+        } else if (isPrimaryLocked && data.lockProgress >= 1) {
+          ctx.fillStyle = alertRed;
+          ctx.fillText('LOCK [F / RMB]', sx, sy + bs + 22);
+        }
+
+        // Mini HP bar
+        const barW = enemy.isBoss ? 54 : 32;
+        const hpFrac = Math.max(0, enemy.hp / enemy.maxHp);
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(sx - barW / 2, sy + bs + 5, barW, 4);
+        ctx.fillStyle = enemy.isBoss ? '#f43f5e' : color;
+        ctx.fillRect(sx - barW / 2, sy + bs + 5, barW * hpFrac, 4);
+      });
+    }
+
+    // Offscreen edge arrow for nearest / locked enemy
+    if (nearestOffscreen) {
+      const off = nearestOffscreen as { angle: number; label: string; dist: number; locked: boolean };
+      const r = Math.min(cx, cy) - 52;
+      const ax = cx + Math.sin(off.angle) * r;
+      const ay = cy - Math.cos(off.angle) * r;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(off.angle);
+      ctx.fillStyle = off.locked ? alertRed : warnAmber;
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.lineTo(9, 8);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-9, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 6. Alerts (Low Altitude, Incoming Missile, Carrier Rearm)
+    const activeIncoming = data.incomingMissiles.some((m) => !m.fromPlayer && !m.flaredOff && !m.targetCarrier);
+    if (activeIncoming && Math.floor(time * 8) % 2 === 0) {
+      ctx.fillStyle = alertRed;
+      ctx.font = '800 16px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ MISSILE ALERT — DEPLOY FLARES [X] ⚠', cx, cy - 168);
+    } else if (data.altitude < 14) {
+      ctx.fillStyle = alertRed;
+      ctx.font = '800 15px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('PULL UP — LOW ALTITUDE', cx, cy + 165);
+    }
+
+    if (data.rearming) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 14px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('USS NIMITZ: TRAP REARM & REPAIR', cx, cy + 190);
+    }
+
+    // 7. Directional Hit Indicators
+    for (const hit of data.hitIndicators) {
+      const localDir = hit.sourceWorld.clone().sub(data.playerPos).applyQuaternion(data.playerQuat.clone().invert());
+      const ang = Math.atan2(localDir.x, -localDir.z);
+      const alpha = Math.max(0, hit.life / hit.maxLife);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.9})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(cx, cy) * 0.34, -Math.PI / 2 - 0.32, -Math.PI / 2 + 0.32);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private renderRadar(data: HudFrameData, time: number): void {
+    const ctx = this.radarCtx;
+    const size = 176;
+    const cx = size / 2;
+    const cy = size / 2;
+    const rad = size / 2 - 8;
+    const radarRange = 2800;
+
+    ctx.clearRect(0, 0, size, size);
+
+    // Background circle
+    ctx.fillStyle = 'rgba(5, 18, 28, 0.84)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(78, 242, 161, 0.25)';
+    ctx.lineWidth = 1;
+    for (const frac of [0.33, 0.66, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * frac, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Crosshairs + FOV cone
+    ctx.beginPath();
+    ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy);
+    ctx.moveTo(cx, cy - rad); ctx.lineTo(cx, cy + rad);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(78, 242, 161, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, rad, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sweep line
+    const sweepAngle = (time * 2.4) % (Math.PI * 2);
+    ctx.strokeStyle = 'rgba(78, 242, 161, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(sweepAngle) * rad, cy + Math.sin(sweepAngle) * rad);
+    ctx.stroke();
+
+    // Compute player forward yaw in XZ plane to rotate contacts into player-heading-up space
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(data.playerQuat);
+    const yaw = Math.atan2(fwd.x, -fwd.z);
+
+    const worldToRadar = (pos: THREE.Vector3): [number, number] => {
+      const dx = pos.x - data.playerPos.x;
+      const dz = pos.z - data.playerPos.z;
+      const rx = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+      const rz = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+      const scale = rad / radarRange;
+      const px = cx + rx * scale;
+      const py = cy + rz * scale;
+      const dist = Math.hypot(px - cx, py - cy);
+      if (dist > rad - 5) {
+        const k = (rad - 5) / dist;
+        return [cx + (px - cx) * k, cy + (py - cy) * k];
+      }
+      return [px, py];
+    };
+
+    // USS Nimitz on radar
+    const [nx, ny] = worldToRadar(data.carrierPos);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(nx - 4, ny - 6, 8, 12);
+
+    // Enemies
+    for (const enemy of data.enemies) {
+      const [ex, ey] = worldToRadar(enemy.position);
+      const isLocked = enemy.id === data.lockedTargetId;
+      ctx.fillStyle = enemy.kind === 'b2' ? '#fb923c' : enemy.kind === 'submarine' ? '#22d3ee' : '#ff4757';
+      ctx.beginPath();
+      if (enemy.kind === 'b2') {
+        ctx.moveTo(ex, ey - 5); ctx.lineTo(ex + 5, ey); ctx.lineTo(ex, ey + 5); ctx.lineTo(ex - 5, ey);
+      } else if (enemy.kind === 'submarine') {
+        ctx.arc(ex, ey, 4, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(ex, ey - 5); ctx.lineTo(ex + 4, ey + 4); ctx.lineTo(ex - 4, ey + 4);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      if (isLocked) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(ex - 6, ey - 6, 12, 12);
+      }
+    }
+
+    // Wingman on radar
+    if (data.wingmanPos) {
+      const [wx, wy] = worldToRadar(data.wingmanPos);
+      ctx.fillStyle = '#5bc0eb';
+      ctx.beginPath();
+      ctx.arc(wx, wy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Surface Torpedoes on radar
+    for (const torp of data.torpedoes) {
+      const [tx, ty] = worldToRadar(torp.position);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(tx - 2, ty - 2, 4, 4);
+    }
+
+    // Incoming enemy missiles
+    for (const m of data.incomingMissiles) {
+      if (m.fromPlayer || m.flaredOff) continue;
+      const [mx, my] = worldToRadar(m.position);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(mx - 2, my - 2, 4, 4);
+    }
+
+    // Player chevron center
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 5);
+    ctx.lineTo(cx + 4, cy + 4);
+    ctx.lineTo(cx, cy + 2);
+    ctx.lineTo(cx - 4, cy + 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  private projectPoint(
+    worldPos: THREE.Vector3,
+    camera: THREE.PerspectiveCamera,
+    w: number,
+    h: number,
+    cb: (sx: number, sy: number, inFront: boolean, dist: number) => void
+  ): void {
+    const dist = worldPos.distanceTo(camera.position);
+    this.tmpVec.copy(worldPos).project(camera);
+    this.tmpVec2.copy(worldPos).sub(camera.position);
+    const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const inFront = this.tmpVec2.dot(camFwd) > 0;
+    const sx = (this.tmpVec.x * 0.5 + 0.5) * w;
+    const sy = (-this.tmpVec.y * 0.5 + 0.5) * h;
+    cb(sx, sy, inFront, dist);
+  }
+}

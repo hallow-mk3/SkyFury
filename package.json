@@ -1,0 +1,51 @@
+{
+  "name": "skyfall-carrier-strike",
+  "version": "2.2.0",
+  "description": "3D Naval Air Combat & Carrier Strike Game",
+  "author": "hallow-mk3",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hallow-mk3/SkyFury.git"
+  },
+  "private": true,
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "electron:dev": "vite build && electron .",
+    "build:exe": "tsc && vite build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  },
+  "build": {
+    "appId": "com.skyfall.carrierstrike",
+    "productName": "Skyfall Carrier Strike",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.ico"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    }
+  }
+}

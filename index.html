@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skyfall: Carrier Strike</title>
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+    <canvas id="hud-canvas"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="overlay active">
+      <div class="loading-box">
+        <div class="sys-label">CVN-68 FLIGHT DECK</div>
+        <h1>SKYFALL: CARRIER STRIKE</h1>
+        <div class="progress-track">
+          <div id="load-bar" class="progress-fill"></div>
+        </div>
+        <div id="load-text" class="load-text">LOADING AIRSPACE...</div>
+      </div>
+    </div>
+
+    <!-- Hangar Screen -->
+    <div id="hangar-ui" class="overlay">
+      <div class="hangar-layout">
+        <!-- Slim Top Header -->
+        <header class="cmd-topbar">
+          <div class="cmd-brand">
+            <span class="cmd-title">SKYFALL</span>
+            <span class="cmd-sub">CARRIER STRIKE</span>
+            <span class="cmd-sep"></span>
+            <span class="meta-k">RANK</span>
+            <strong id="hangar-rank" class="val-cyan">CADET</strong>
+            <span class="cmd-sep"></span>
+            <span class="meta-k">CREDITS</span>
+            <strong id="hangar-credits" class="val-amber">600 CR</strong>
+            <span class="cmd-sep"></span>
+            <span class="meta-k">BEST</span>
+            <strong id="hangar-best" class="val-light">0</strong>
+          </div>
+
+          <div class="cmd-selectors">
+            <div class="seg-group" id="diff-group">
+              <span class="seg-label">DIFF</span>
+              <button class="seg-btn active" data-diff="easy">EASY</button>
+              <button class="seg-btn" data-diff="mid">MID</button>
+              <button class="seg-btn" data-diff="hard">HARD</button>
+              <button class="seg-btn cranked" data-diff="cranked11">CRANKED 11</button>
+            </div>
+            <div class="seg-group" id="weather-group">
+              <span class="seg-label">SEA</span>
+              <button class="seg-btn active" data-weather="storm">TEMPEST</button>
+              <button class="seg-btn" data-weather="sunset">SUNSET</button>
+              <button class="seg-btn" data-weather="noon">NOON</button>
+              <button class="seg-btn" data-weather="night">NIGHT</button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Clean Left Tabbed Info Panel (Leaves 75%+ viewport open for 3D scene; drag anywhere to orbit!) -->
+        <main class="hangar-middle">
+          <aside class="hangar-card">
+            <div class="tab-bar">
+              <button class="tab-btn active" data-tab="specs">AIRCRAFT</button>
+              <button class="tab-btn" data-tab="upgrades">UPGRADES</button>
+              <button class="tab-btn" data-tab="controls">CONTROLS</button>
+            </div>
+
+            <div class="tab-body active" id="tab-specs">
+              <div id="diff-tagline" class="diff-line">EASY // Forgiving arcade flight</div>
+              <div id="jet-detail" class="jet-detail"></div>
+              <div class="sens-box">
+                <div class="sens-row">
+                  <span>STEER SENSITIVITY</span>
+                  <strong id="hangar-sens-val">0.65x</strong>
+                </div>
+                <input id="hangar-sens" type="range" min="0.25" max="1.5" step="0.05" value="0.65" />
+              </div>
+            </div>
+
+            <div class="tab-body" id="tab-upgrades">
+              <div class="upg-hint">PERMANENT FLEET UPGRADES APPLIED TO ALL AIRCRAFT</div>
+              <div id="upgrade-grid" class="upgrade-list"></div>
+            </div>
+
+            <div class="tab-body" id="tab-controls">
+              <div class="ctrl-list">
+                <div><span>STEERING</span><b>MOUSE / WASD</b></div>
+                <div><span>BOOST / BRAKE</span><b>SHIFT / CTRL</b></div>
+                <div><span>20MM CANNON</span><b>LMB / SPACE</b></div>
+                <div><span>ORDNANCE (5)</span><b>1-5 / WHEEL</b></div>
+                <div><span>FIRE SECONDARY</span><b>RMB / F</b></div>
+                <div><span>4X SALVO / JDAM</span><b>R / B</b></div>
+                <div><span>FLARES / GEAR</span><b>X / L</b></div>
+                <div><span>8 CAMERAS</span><b>V / F1-F8</b></div>
+                <div><span>CAM ZOOM</span><b>[ ] / ALT+WHEEL</b></div>
+              </div>
+            </div>
+
+            <div class="orbit-hint">DRAG 3D VIEW TO INSPECT AIRCRAFT</div>
+          </aside>
+        </main>
+
+        <!-- Clean Bottom Dock: 6 Aircraft Tabs + Launch CTA -->
+        <footer class="bottom-dock">
+          <div id="jet-cards" class="jet-roster"></div>
+          <button id="launch-btn" class="launch-cta">
+            <span id="launch-btn-title">LAUNCH SORTIE</span>
+            <span id="launch-btn-sub" class="cta-sub">CATAPULT READY</span>
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- In-Game Tactical HUD Overlay -->
+    <div id="hud-ui" class="hud-layer">
+      <div id="hud-banner" class="hud-banner hidden"></div>
+
+      <!-- Top Left: Carrier & Wave -->
+      <div class="hud-corner top-left">
+        <div class="rail-box">
+          <div class="rail-row">
+            <span class="rail-k">CVN-68 NIMITZ</span>
+            <span id="hud-carrier-pct" class="rail-v">100%</span>
+          </div>
+          <div class="rail-bar"><div id="hud-carrier-bar" class="rail-fill cyan"></div></div>
+          <div class="rail-sub">
+            <span>W<b id="hud-wave">1</b> // <span id="hud-wave-title">COASTAL INTERCEPT</span></span>
+            <span>TGT <b id="hud-hostiles" class="val-amber">0</b></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Right: Score, Difficulty & 8-Camera Selector -->
+      <div class="hud-corner top-right">
+        <div class="rail-box right">
+          <div class="score-row">
+            <span id="hud-diff-tag" class="diff-tag">EASY</span>
+            <span id="hud-credits" class="val-amber">600 CR</span>
+            <span id="hud-score" class="score-big">0</span>
+            <span id="hud-combo" class="combo-tag">x1</span>
+          </div>
+          <div class="cam-strip" id="cam-strip">
+            <button class="cam-pill active" data-cam="chase_close" title="F1">CLOSE</button>
+            <button class="cam-pill" data-cam="chase_wide" title="F2">WIDE</button>
+            <button class="cam-pill" data-cam="cockpit" title="F3">COCKPIT</button>
+            <button class="cam-pill" data-cam="cinematic" title="F4">WING</button>
+            <button class="cam-pill" data-cam="top_down" title="F5">TOP</button>
+            <button class="cam-pill" data-cam="nose" title="F6">NOSE</button>
+            <button class="cam-pill" data-cam="rear" title="F7">REAR</button>
+            <button class="cam-pill" data-cam="target_cam" title="F8">LOCK</button>
+          </div>
+          <div class="sys-strip">
+            <button id="btn-mouse" class="sys-btn">MOUSE: ON</button>
+            <button id="btn-invert" class="sys-btn">PITCH: STD</button>
+            <button id="btn-mute" class="sys-btn">AUDIO: ON</button>
+            <button id="btn-pause" class="sys-btn">ESC</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Left: Radar -->
+      <div class="hud-corner bottom-left">
+        <div class="radar-frame">
+          <canvas id="radar-canvas"></canvas>
+          <div class="radar-cap">RDR 2.8KM</div>
+        </div>
+      </div>
+
+      <!-- Bottom Center: 5-Mode Ordnance Bar -->
+      <div class="hud-corner bottom-center">
+        <div class="wpn-strip" id="weapon-bar">
+          <button class="wpn-tab active" data-wpn="hasta">
+            <span class="wpn-idx">1</span>
+            <span class="wpn-title">HASTA</span>
+            <span class="wpn-cnt" id="wpn-ammo-hasta">8</span>
+          </button>
+          <button class="wpn-tab" data-wpn="salvo">
+            <span class="wpn-idx">2</span>
+            <span class="wpn-title">4X SALVO</span>
+            <span class="wpn-cnt" id="wpn-ammo-salvo">4</span>
+          </button>
+          <button class="wpn-tab" data-wpn="rockets">
+            <span class="wpn-idx">3</span>
+            <span class="wpn-title">HYDRA 8X</span>
+            <span class="wpn-cnt" id="wpn-ammo-rockets">48</span>
+          </button>
+          <button class="wpn-tab" data-wpn="jdam">
+            <span class="wpn-idx">4</span>
+            <span class="wpn-title">JDAM</span>
+            <span class="wpn-cnt" id="wpn-ammo-jdam">6</span>
+          </button>
+          <button class="wpn-tab" data-wpn="railgun">
+            <span class="wpn-idx">5</span>
+            <span class="wpn-title">RAILGUN</span>
+            <span class="wpn-cnt" id="wpn-ammo-railgun">100%</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Right: Hull & Status -->
+      <div class="hud-corner bottom-right">
+        <div class="rail-box">
+          <div class="rail-row">
+            <span class="rail-k">HULL INTEGRITY</span>
+            <span id="hud-hp-val" class="rail-v">100%</span>
+          </div>
+          <div class="rail-bar"><div id="hud-hp-bar" class="rail-fill green"></div></div>
+          <div class="rail-stats-3">
+            <div><span>GUN</span><b class="val-green">RDY</b></div>
+            <div><span>FLARES [X]</span><b id="hud-flares">8/8</b></div>
+            <div><span>GEAR [L]</span><b id="hud-gear">UP</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pause-ui" class="overlay modal-backdrop">
+      <div class="modal-panel">
+        <div class="sys-label">SYSTEM PAUSE</div>
+        <h2>COMBAT HOLD</h2>
+        <div class="modal-sens-box">
+          <div class="sens-row">
+            <span>STEER SENSITIVITY</span>
+            <strong id="pause-sens-val">0.65x</strong>
+          </div>
+          <input id="pause-sens" type="range" min="0.25" max="1.5" step="0.05" value="0.65" />
+        </div>
+        <div class="modal-keys">
+          <div><b>MOUSE / WASD</b> Steer &nbsp;|&nbsp; <b>SHIFT / CTRL</b> Speed &nbsp;|&nbsp; <b>V / F1-F8</b> 8 Cameras &nbsp;|&nbsp; <b>[ ]</b> Zoom</div>
+          <div><b>LMB / SPACE</b> Cannon &nbsp;|&nbsp; <b>1-5 / WHEEL</b> Weapon &nbsp;|&nbsp; <b>RMB / F</b> Fire &nbsp;|&nbsp; <b>X</b> Flares</div>
+        </div>
+        <div class="modal-actions">
+          <button id="resume-btn" class="launch-cta">RESUME SORTIE</button>
+          <button id="abort-btn" class="secondary-cta">RETURN TO HANGAR</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-ui" class="overlay modal-backdrop">
+      <div class="modal-panel">
+        <div class="sys-label">SORTIE DEBRIEF</div>
+        <h2 id="go-reason">AIRCRAFT DESTROYED</h2>
+        <div class="debrief-grid">
+          <div class="debrief-cell"><span>FINAL SCORE</span><strong id="go-score">0</strong></div>
+          <div class="debrief-cell"><span>CREDITS EARNED</span><strong id="go-credits" class="val-amber">+0 CR</strong></div>
+          <div class="debrief-cell"><span>BALANCE</span><strong id="go-total-cr" class="val-green">0 CR</strong></div>
+          <div class="debrief-cell"><span>MODE / WAVE</span><strong id="go-wave">EASY // W1</strong></div>
+          <div class="debrief-cell"><span>AIR KILLS</span><strong id="go-air">0 / 0</strong></div>
+          <div class="debrief-cell"><span>SUBS / TIME</span><strong id="go-subs">0 / 0s</strong></div>
+        </div>
+        <div class="modal-actions">
+          <button id="relaunch-btn" class="launch-cta">RELAUNCH SORTIE</button>
+          <button id="hangar-btn" class="secondary-cta">HANGAR</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
