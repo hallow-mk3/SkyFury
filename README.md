@@ -21,8 +21,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
   - **Enemy Dogfighters:** `Su-30` and `Su-57` interceptors with contrails and glowing engine plumes
   - **Stealth Bomber Raids:** High-altitude `B-2 Spirit` bombers opening bomb bays to strike the `USS Nimitz`
   - **Diving Submarines & Surface Torpedoes:** `Type XXI` submarines alternating between surface patrols and periscope dives, firing interceptable surface torpedoes with white wakes
-  - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares against homing missiles
-  - **USS Nimitz (CVN-68) Carrier Strike Group:** Catapult takeoff, animated radar, 2 flanking wave-riding **Escort Destroyers** firing AA flak, automated carrier CIWS, low-pass rearming, and full **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
+  - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares, glowing **2.2× Critical Weakpoint Turbines**, and cinematic **Slow-Mo Kill-Cam** splashes
+  - **USS Nimitz (CVN-68) Carrier Strike Group:** Catapult takeoff, illuminated night deck runway lights, glowing hover-rearm beacon ring, 2 flanking wave-riding **Escort Destroyers**, CIWS, and **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
   - **Allied Wingman (`VIPER-2`):** Friendly `F-22` escort engaging bandits with radio callouts
 
 - **5 Secondary Ordnance Modes + 20mm Vulcan** ([src/assets/OrdnanceBuilder.ts](src/assets/OrdnanceBuilder.ts))
@@ -37,7 +37,9 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
   - **Radial-Dense Gerstner + 6-Octave Wave Ocean:** Fine triangle density near the carrier/camera fading cleanly to a 9 km horizon, subsurface emerald-teal crest scattering, whitecap foam, 4 theatres (`TEMPEST`, `SUNSET`, `NOON`, `NIGHT`), storm rain, and bobbing navigation light-buoys
   - **4-Point Hull Buoyancy Physics:** Both the `USS Nimitz` and `Type XXI` submarines heave, pitch, and roll on live ocean swells
   - **GLSL Mach Shock-Diamond Afterburners** aligned to each aircraft's exact exhaust nozzles + **Sonic Vapor Cone** + **Supersonic HUD Speed-Lines** + subtle **UnrealBloomPass** post-processing
-  - **3D Cockpit Canopy Frame & MFDs (`F3`)** + **Procedural Web Audio SFX & Dynamic Synthwave Combat Music (`N`)** ([src/audio/SoundEngine.ts](src/audio/SoundEngine.ts))
+  - **Volumetric 3D Cloud Decks, Sun Lens Glare & Storm Lightning:** Infinite wrapping multi-altitude cloud layers, directional sun corona flare, thunder-flash lightning in `TEMPEST` storm mode, and live sky switching (`O`)
+  - **3D Working Cockpit Canopy (`F3`), Live MFD Screens & Holographic Gun Funnel + Procedural Web Audio & Synth Music (`N`)** ([src/audio/SoundEngine.ts](src/audio/SoundEngine.ts))
+  - **Ballistic Intercept Reticle & 3D Missile Threat Chevrons:** Dynamic lead pipper with `SHOOT` alignment cue + pulsing directional RWR arrows around center HUD
 
 ---
 
@@ -52,6 +54,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 | **Select Ordnance (1–5)** | `1`–`5` or `Mouse Wheel` |
 | **Fire Selected Ordnance** | `Right Click` or `F` (`R` = 4× Salvo, `B` = JDAM Bomb) |
 | **Countermeasure Flares** | `X` or `G` |
+| **Cobra / Immelmann 180° Flip** | `K` |
+| **Cycle Weather / Sky (`TEMPEST / SUNSET / NOON / NIGHT`)** | `O` |
 | **Cycle Target** | `Tab` |
 | **8 Camera Views** | `V` or `F1`–`F8` (`Close`, `Wide`, `Cockpit`, `Wingman`, `Top`, `Nose`, `Rear`, `Target Lock`) |
 | **Camera Zoom** | `[` / `]` or `Alt + Mouse Wheel` |

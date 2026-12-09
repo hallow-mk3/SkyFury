@@ -31,6 +31,16 @@ export class OceanSkyEnvironment {
   private skyMat: THREE.ShaderMaterial;
   private clouds: THREE.Group;
   private cloudMat: THREE.MeshStandardMaterial;
+  private cloudUnderMat: THREE.MeshStandardMaterial;
+  private cloudClusters: { group: THREE.Group; offsetX: number; offsetZ: number; baseY: number; driftX: number; driftZ: number }[] = [];
+  private sunGlare: THREE.Sprite;
+  private sunGlareMat: THREE.SpriteMaterial;
+  private lightningTimer = 7.5;
+  private lightningFlash = 0;
+  private baseSunIntensity = 2.15;
+  private baseHemiIntensity = 1.25;
+  private baseSkyTop = new THREE.Color(0x13273b);
+  private baseSkyMid = new THREE.Color(0x3b5b75);
   private scene: THREE.Scene;
   private waveAmp = 1.15;
   private currentWeather: WeatherMode = 'storm';
@@ -294,13 +304,35 @@ export class OceanSkyEnvironment {
 
     this.cloudMat = new THREE.MeshStandardMaterial({
       color: 0x677c8f,
-      roughness: 0.95,
+      roughness: 0.96,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.82
+      opacity: 0.78,
+      depthWrite: false
+    });
+    this.cloudUnderMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4d5e,
+      roughness: 0.98,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false
     });
     this.clouds = this.createClouds();
     this.group.add(this.clouds);
+
+    this.sunGlareMat = new THREE.SpriteMaterial({
+      map: this.createSunGlareTexture(),
+      color: 0xffd28a,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false
+    });
+    this.sunGlare = new THREE.Sprite(this.sunGlareMat);
+    this.sunGlare.scale.set(2200, 2200, 1);
+    this.group.add(this.sunGlare);
 
     this.createNavigationBuoys();
     this.rainMesh = this.createRainSystem();
@@ -430,6 +462,10 @@ export class OceanSkyEnvironment {
       this.oceanMat.uniforms.uSunSpecColor.value.setHex(0xffc97a);
       this.oceanMat.uniforms.uFogDensity.value = 0.0002;
       this.cloudMat.color.setHex(0x62778a);
+      this.cloudUnderMat.color.setHex(0x2d3c4a);
+      this.sunGlareMat.color.setHex(0xffcb80);
+      this.sunGlareMat.opacity = 0.28;
+      this.sunGlare.scale.set(1700, 1700, 1);
       this.waveAmp = 1.15;
       (this.scene.fog as THREE.FogExp2).color.setHex(0x6c889e);
       (this.scene.fog as THREE.FogExp2).density = 0.0002;
@@ -452,7 +488,11 @@ export class OceanSkyEnvironment {
       this.oceanMat.uniforms.uSkyColor.value.setHex(0xd6ae89);
       this.oceanMat.uniforms.uSunSpecColor.value.setHex(0xffd28a);
       this.oceanMat.uniforms.uFogDensity.value = 0.00018;
-      this.cloudMat.color.setHex(0xffe9d4);
+      this.cloudMat.color.setHex(0xffe4cc);
+      this.cloudUnderMat.color.setHex(0x7c6070);
+      this.sunGlareMat.color.setHex(0xffb454);
+      this.sunGlareMat.opacity = 0.78;
+      this.sunGlare.scale.set(2700, 2700, 1);
       this.waveAmp = 0.9;
       (this.scene.fog as THREE.FogExp2).color.setHex(0xd6ae89);
       (this.scene.fog as THREE.FogExp2).density = 0.00018;
@@ -476,6 +516,10 @@ export class OceanSkyEnvironment {
       this.oceanMat.uniforms.uSunSpecColor.value.setHex(0xfff6db);
       this.oceanMat.uniforms.uFogDensity.value = 0.00017;
       this.cloudMat.color.setHex(0xffffff);
+      this.cloudUnderMat.color.setHex(0x9fb8cf);
+      this.sunGlareMat.color.setHex(0xfff5d6);
+      this.sunGlareMat.opacity = 0.62;
+      this.sunGlare.scale.set(2200, 2200, 1);
       this.waveAmp = 0.75;
       (this.scene.fog as THREE.FogExp2).color.setHex(0xb2d9f2);
       (this.scene.fog as THREE.FogExp2).density = 0.00017;
@@ -499,48 +543,145 @@ export class OceanSkyEnvironment {
       this.oceanMat.uniforms.uSunSpecColor.value.setHex(0x9ecbff);
       this.oceanMat.uniforms.uFogDensity.value = 0.00022;
       this.cloudMat.color.setHex(0x3a5575);
+      this.cloudUnderMat.color.setHex(0x18273b);
+      this.sunGlareMat.color.setHex(0xa8ccff);
+      this.sunGlareMat.opacity = 0.36;
+      this.sunGlare.scale.set(1400, 1400, 1);
       this.waveAmp = 0.9;
       (this.scene.fog as THREE.FogExp2).color.setHex(0x182f4d);
       (this.scene.fog as THREE.FogExp2).density = 0.00022;
     }
+
+    this.baseSunIntensity = this.sunLight.intensity;
+    this.baseHemiIntensity = this.hemiLight.intensity;
+    this.baseSkyTop.copy(this.skyMat.uniforms.uTopColor.value);
+    this.baseSkyMid.copy(this.skyMat.uniforms.uMidColor.value);
 
     this.skyMat.uniforms.uSunDir.value.copy(this.sunDirection);
     this.oceanMat.uniforms.uSunDir.value.copy(this.sunDirection);
     this.oceanMat.uniforms.uWaveAmp.value = this.waveAmp;
   }
 
+  private createSunGlareTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const cx = size / 2;
+    const grad = ctx.createRadialGradient(cx, cx, 2, cx, cx, cx);
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    grad.addColorStop(0.14, 'rgba(255, 240, 200, 0.72)');
+    grad.addColorStop(0.36, 'rgba(255, 195, 110, 0.22)');
+    grad.addColorStop(0.7, 'rgba(255, 170, 90, 0.04)');
+    grad.addColorStop(1.0, 'rgba(255, 150, 70, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle horizontal anamorphic lens flare streak
+    const streak = ctx.createLinearGradient(0, cx, size, cx);
+    streak.addColorStop(0, 'rgba(255,255,255,0)');
+    streak.addColorStop(0.5, 'rgba(255,245,220,0.35)');
+    streak.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = streak;
+    ctx.fillRect(0, cx - 3, size, 6);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   private createClouds(): THREE.Group {
     const cloudGroup = new THREE.Group();
-    const puffGeo = new THREE.IcosahedronGeometry(1, 1);
+    const puffGeo = new THREE.IcosahedronGeometry(1, 2);
+    this.cloudClusters = [];
+    const span = 6800;
 
-    for (let i = 0; i < 55; i++) {
+    // 3 volumetric altitude decks (low cumulus, mid billowing banks, high cirrus)
+    for (let i = 0; i < 72; i++) {
       const cluster = new THREE.Group();
-      const angle = (i / 55) * Math.PI * 2 + (i % 7) * 0.4;
-      const dist = 550 + (i % 13) * 260 + Math.sin(i * 3.1) * 160;
-      const alt = 290 + (i % 5) * 65 + Math.cos(i * 2.3) * 35;
+      const offsetX = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * span;
+      const offsetZ = ((Math.sin(i * 78.233) * 19341.123) % 1) * span;
+      const layer = i % 3;
+      const baseY = layer === 0 ? 220 + (i % 5) * 24 : layer === 1 ? 410 + (i % 6) * 28 : 660 + (i % 4) * 42;
 
-      cluster.position.set(Math.cos(angle) * dist, alt, Math.sin(angle) * dist);
-      const puffs = 4 + (i % 4);
+      cluster.position.set(offsetX, baseY, offsetZ);
+      const puffs = 5 + (i % 4);
       for (let p = 0; p < puffs; p++) {
-        const mesh = new THREE.Mesh(puffGeo, this.cloudMat);
-        const sx = 32 + ((i + p) % 5) * 12;
-        const sy = 14 + ((i * p) % 3) * 6;
-        const sz = 28 + ((i + p * 2) % 4) * 12;
+        const isLowerBelly = p % 2 === 1 && layer < 2;
+        const mesh = new THREE.Mesh(puffGeo, isLowerBelly ? this.cloudUnderMat : this.cloudMat);
+        const scaleMult = layer === 2 ? 1.45 : 1.0;
+        const sx = (42 + ((i + p * 3) % 5) * 16) * scaleMult;
+        const sy = (layer === 2 ? 11 : 19 + ((i * p) % 3) * 8);
+        const sz = (38 + ((i + p * 2) % 4) * 15) * scaleMult;
         mesh.scale.set(sx, sy, sz);
-        mesh.position.set((p - puffs * 0.5) * 24, ((p % 2) - 0.5) * 8, Math.sin(p * 2.1) * 16);
+        mesh.position.set(
+          (p - puffs * 0.5) * 32,
+          isLowerBelly ? -7 - (p % 3) * 3 : 4 + (p % 3) * 5,
+          Math.sin(p * 2.1 + i) * 24
+        );
         cluster.add(mesh);
       }
       cloudGroup.add(cluster);
+      this.cloudClusters.push({
+        group: cluster,
+        offsetX,
+        offsetZ,
+        baseY,
+        driftX: (layer + 1) * 3.5,
+        driftZ: (layer % 2 === 0 ? 1 : -0.6) * 2.5
+      });
     }
     return cloudGroup;
   }
 
-  public update(time: number, focusPos: THREE.Vector3, dt = 0.016): void {
+  public getWeather(): WeatherMode {
+    return this.currentWeather;
+  }
+
+  public update(time: number, focusPos: THREE.Vector3, dt = 0.016): boolean {
     this.oceanMat.uniforms.uTime.value = time;
     // Keep dense radial ocean center smoothly tracking focusPos!
     this.oceanMesh.position.set(focusPos.x, 0, focusPos.z);
     this.sunLight.position.copy(focusPos).addScaledVector(this.sunDirection, 1200);
     this.sunLight.target.position.copy(focusPos);
+    this.sunGlare.position.copy(focusPos).addScaledVector(this.sunDirection, 4400);
+
+    // Wrap volumetric cloud banks smoothly around active aircraft/focusPos
+    const halfSpan = 3400;
+    const span = halfSpan * 2;
+    for (const c of this.cloudClusters) {
+      c.offsetX += c.driftX * dt;
+      c.offsetZ += c.driftZ * dt;
+      const wx = focusPos.x + ((((c.offsetX - focusPos.x + halfSpan) % span) + span) % span - halfSpan);
+      const wz = focusPos.z + ((((c.offsetZ - focusPos.z + halfSpan) % span) + span) % span - halfSpan);
+      c.group.position.set(wx, c.baseY, wz);
+    }
+
+    let triggeredLightning = false;
+    if (this.currentWeather === 'storm') {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = 5.5 + Math.random() * 8.5;
+        this.lightningFlash = 1.0;
+        triggeredLightning = true;
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt * 4.2);
+        const pulse = this.lightningFlash > 0.72 || (this.lightningFlash > 0.35 && this.lightningFlash < 0.52) ? this.lightningFlash : this.lightningFlash * 0.3;
+        this.sunLight.intensity = this.baseSunIntensity + pulse * 3.8;
+        this.hemiLight.intensity = this.baseHemiIntensity + pulse * 2.2;
+        this.skyMat.uniforms.uTopColor.value.copy(this.baseSkyTop).lerp(new THREE.Color(0xcbdfff), pulse * 0.48);
+        this.skyMat.uniforms.uMidColor.value.copy(this.baseSkyMid).lerp(new THREE.Color(0xdcebff), pulse * 0.58);
+      } else {
+        this.sunLight.intensity = this.baseSunIntensity;
+        this.hemiLight.intensity = this.baseHemiIntensity;
+        this.skyMat.uniforms.uTopColor.value.copy(this.baseSkyTop);
+        this.skyMat.uniforms.uMidColor.value.copy(this.baseSkyMid);
+      }
+    } else {
+      this.lightningFlash = 0;
+    }
 
     for (const b of this.buoys) {
       const pose = this.sampleHullBuoyancy(b.baseX, b.baseZ, 0, -1, 3.5, 3.5, time);
@@ -563,5 +704,6 @@ export class OceanSkyEnvironment {
       }
       this.rainMesh.instanceMatrix.needsUpdate = true;
     }
+    return triggeredLightning;
   }
 }

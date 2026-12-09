@@ -69,6 +69,8 @@ const ammoRailEl = document.getElementById('wpn-ammo-railgun')!;
 const weaponSlots = Array.from(document.querySelectorAll<HTMLButtonElement>('.wpn-tab'));
 const camPills = Array.from(document.querySelectorAll<HTMLButtonElement>('.cam-pill'));
 
+const btnWeather = document.getElementById('btn-weather')!;
+const btnCobra = document.getElementById('btn-cobra')!;
 const btnMouse = document.getElementById('btn-mouse')!;
 const btnInvert = document.getElementById('btn-invert')!;
 const btnMusic = document.getElementById('btn-music')!;
@@ -242,6 +244,8 @@ const engine = new GameEngine(canvas, hudCanvas, radarCanvas, {
       pill.classList.toggle('active', pill.dataset.cam === s.cameraMode);
     }
 
+    btnWeather.textContent = `SKY: ${s.weather.toUpperCase()}`;
+    btnCobra.textContent = s.cobraReady ? 'FLIP [K]: RDY' : 'FLIP: COOL';
     btnMouse.textContent = s.mouseSteer ? 'MOUSE: ON' : 'MOUSE: OFF';
     btnInvert.textContent = s.invertPitch ? 'PITCH: INV' : 'PITCH: STD';
     btnMusic.textContent = s.musicEnabled ? 'MUSIC: ON' : 'MUSIC: OFF';
@@ -339,6 +343,8 @@ document.getElementById('hangar-btn')!.addEventListener('click', () => {
   engine.returnToHangar();
 });
 
+btnWeather.addEventListener('click', () => engine.cycleWeather());
+btnCobra.addEventListener('click', () => engine.triggerCobraFlip());
 btnMouse.addEventListener('click', () => engine.toggleMouseSteer());
 btnInvert.addEventListener('click', () => engine.toggleInvertPitch());
 btnMusic.addEventListener('click', () => engine.toggleMusic());

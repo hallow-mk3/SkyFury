@@ -329,23 +329,61 @@ export class HudRenderer {
           ctx.restore();
 
           if (isPrimaryLocked) {
-            // Cannon lead pipper for primary target
-            const bulletSpeed = 520;
-            const leadTime = Math.min(1.6, dist / bulletSpeed);
+            // 2-pass ballistic intercept lead reticle (accounts for projectile velocity & target velocity)
+            const projSpd = data.activeWeapon === 'rockets' ? 380 + data.speed : 540;
+            let leadTime = Math.min(1.8, dist / projSpd);
             const leadPos = enemy.position.clone().addScaledVector(enemy.velocity, leadTime);
+            leadTime = Math.min(1.8, leadPos.distanceTo(data.playerPos) / projSpd);
+            leadPos.copy(enemy.position).addScaledVector(enemy.velocity, leadTime);
+
             this.projectPoint(leadPos, data.camera, w, h, (lx, ly, lFront) => {
               if (!lFront) return;
-              ctx.strokeStyle = '#fde047';
-              ctx.lineWidth = 1.4;
+              const aimErr = Math.hypot(lx - cx, ly - cy);
+              const onTarget = aimErr < 30;
+              ctx.strokeStyle = onTarget ? '#4ef2a1' : '#fde047';
+              ctx.fillStyle = onTarget ? '#4ef2a1' : '#fde047';
+              ctx.lineWidth = onTarget ? 2.2 : 1.5;
               ctx.beginPath();
-              ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+              ctx.arc(lx, ly, onTarget ? 10 : 8, 0, Math.PI * 2);
               ctx.stroke();
+              // Cross ticks on lead pip
+              ctx.beginPath();
+              ctx.moveTo(lx - 13, ly); ctx.lineTo(lx - 6, ly);
+              ctx.moveTo(lx + 6, ly); ctx.lineTo(lx + 13, ly);
+              ctx.moveTo(lx, ly - 13); ctx.lineTo(lx, ly - 6);
+              ctx.moveTo(lx, ly + 6); ctx.lineTo(lx, ly + 13);
+              ctx.stroke();
+
               ctx.beginPath();
               ctx.moveTo(sx, sy);
               ctx.lineTo(lx, ly);
-              ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+              ctx.strokeStyle = onTarget ? 'rgba(78, 242, 161, 0.55)' : 'rgba(253, 224, 71, 0.35)';
+              ctx.lineWidth = 1.2;
               ctx.stroke();
+
+              if (onTarget && dist < 1600) {
+                ctx.font = '800 10px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('SHOOT', lx, ly - 15);
+              }
             });
+          }
+
+          // Boss glowing turbine weakpoint markers
+          if (enemy.isBoss && dist < 1600) {
+            for (const wx of [-4.2, 4.2]) {
+              const wp = new THREE.Vector3(wx, 0.4, 5.2).applyQuaternion(enemy.quaternion).add(enemy.position);
+              this.projectPoint(wp, data.camera, w, h, (wpx, wpy, wFront) => {
+                if (!wFront) return;
+                ctx.strokeStyle = '#38bdf8';
+                ctx.fillStyle = '#38bdf8';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(wpx, wpy - 6); ctx.lineTo(wpx + 6, wpy); ctx.lineTo(wpx, wpy + 6); ctx.lineTo(wpx - 6, wpy);
+                ctx.closePath();
+                ctx.stroke();
+              });
+            }
           }
         }
 
@@ -394,13 +432,43 @@ export class HudRenderer {
       ctx.restore();
     }
 
-    // 6. Alerts (Low Altitude, Incoming Missile, Carrier Rearm)
-    const activeIncoming = data.incomingMissiles.some((m) => !m.fromPlayer && !m.flaredOff && !m.targetCarrier);
-    if (activeIncoming && Math.floor(time * 8) % 2 === 0) {
-      ctx.fillStyle = alertRed;
-      ctx.font = '800 16px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('⚠ MISSILE ALERT — DEPLOY FLARES [X] ⚠', cx, cy - 168);
+    // 6. Alerts (Low Altitude, Incoming Missile Threat Chevrons, Carrier Rearm)
+    const activeIncomingList = data.incomingMissiles.filter((m) => !m.fromPlayer && !m.flaredOff && !m.targetCarrier);
+    if (activeIncomingList.length > 0) {
+      const invQ = data.playerQuat.clone().invert();
+      const ringR = Math.min(cx, cy) * 0.43;
+      const blink = Math.floor(time * 10) % 2 === 0;
+      for (const m of activeIncomingList) {
+        const rel = m.position.clone().sub(data.playerPos).applyQuaternion(invQ);
+        const ang = Math.atan2(rel.x, -rel.y);
+        const distM = Math.round(m.position.distanceTo(data.playerPos));
+        const ax = cx + Math.sin(ang) * ringR;
+        const ay = cy - Math.cos(ang) * ringR;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = blink ? alertRed : warnAmber;
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(8, 7);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(-8, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = blink ? alertRed : warnAmber;
+        ctx.font = '700 9.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`MSL ${distM}m`, cx + Math.sin(ang) * (ringR + 18), cy - Math.cos(ang) * (ringR + 18) + 3);
+      }
+
+      if (Math.floor(time * 8) % 2 === 0) {
+        ctx.fillStyle = alertRed;
+        ctx.font = '800 16px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠ MISSILE ALERT — FLARES [X] / COBRA [K] ⚠', cx, cy - 168);
+      }
     } else if (data.altitude < 14) {
       ctx.fillStyle = alertRed;
       ctx.font = '800 15px "JetBrains Mono", monospace';

@@ -97,6 +97,8 @@ export interface GameUICallbacks {
     mouseSteer: boolean;
     sensitivity: number;
     gearDeployed: boolean;
+    weather: WeatherMode;
+    cobraReady: boolean;
     bannerMsg: string | null;
   }) => void;
   onGameOver: (summary: {
@@ -163,6 +165,8 @@ export class GameEngine {
   private ciwsCooldown = 0;
   private carrierWakeTimer = 0;
   private trapCooldown = 0;
+  private rearmRingMesh: THREE.Mesh | null = null;
+  private deckLightMats: THREE.MeshBasicMaterial[] = [];
   private escorts: { mesh: THREE.Group; offsetX: number; offsetZ: number; cooldown: number }[] = [];
 
   // Player
@@ -241,6 +245,9 @@ export class GameEngine {
   private flareCooldown = 0;
   private hitMarkerTimer = 0;
   private screenShake = 0;
+  private slowMoTimer = 0;
+  private cobraTimer = 0;
+  private cobraCooldown = 0;
   private rearming = false;
 
   // Progression
@@ -344,6 +351,37 @@ export class GameEngine {
     this.carrierPos.set(0, 0, 0);
     this.carrierGroup.position.copy(this.carrierPos);
 
+    // Night/Storm Flight Deck Centerline & Edge Approach Lights + Holographic Trap/Rearm Beacon Ring
+    this.deckLightMats = [];
+    const deckLightGeo = new THREE.BoxGeometry(0.9, 0.35, 1.8);
+    for (let z = -98; z <= 98; z += 14) {
+      const centerMat = new THREE.MeshBasicMaterial({ color: z > 60 ? 0xf59e0b : 0x38bdf8 });
+      this.deckLightMats.push(centerMat);
+      const centerLamp = new THREE.Mesh(deckLightGeo, centerMat);
+      centerLamp.position.set(0, 20.6, z);
+      this.carrierGroup.add(centerLamp);
+
+      for (const sx of [-13.5, 13.5]) {
+        const sideMat = new THREE.MeshBasicMaterial({ color: z > 55 ? 0xef4444 : 0x4ef2a1 });
+        this.deckLightMats.push(sideMat);
+        const sideLamp = new THREE.Mesh(deckLightGeo, sideMat);
+        sideLamp.position.set(sx, 20.6, z);
+        this.carrierGroup.add(sideLamp);
+      }
+    }
+
+    const ringGeo = new THREE.TorusGeometry(32, 0.65, 8, 48);
+    ringGeo.rotateX(Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending
+    });
+    this.rearmRingMesh = new THREE.Mesh(ringGeo, ringMat);
+    this.rearmRingMesh.position.set(0, 26, 20);
+    this.carrierGroup.add(this.rearmRingMesh);
+
     // Strike Group Escort Destroyers flanking the USS Nimitz
     for (const esc of this.escorts) this.scene.remove(esc.mesh);
     this.escorts = [];
@@ -361,6 +399,21 @@ export class GameEngine {
     this.env.setWeather(mode);
     writeSaveData(this.save);
     this.callbacks.onSaveChanged(this.save);
+    this.emitHudState();
+  }
+
+  public cycleWeather(): void {
+    const order: WeatherMode[] = ['storm', 'sunset', 'noon', 'night'];
+    const labels: Record<WeatherMode, string> = {
+      storm: 'DUSK STORM',
+      sunset: 'DAWN / SUNSET',
+      noon: 'HIGH NOON',
+      night: 'NIGHT CARRIER OPS'
+    };
+    const idx = order.indexOf(this.save.weather);
+    const next = order[(idx + 1) % order.length];
+    this.setWeather(next);
+    this.showBanner(`ATMOSPHERE // ${labels[next]}`, 1.8);
   }
 
   public setDifficulty(diff: DifficultyId): void {
@@ -512,6 +565,9 @@ export class GameEngine {
     this.playerHp = this.effMaxHp;
     this.playerFlares = spec.maxFlares + upg.ordnance * 2;
     this.catapultTimer = 1.45;
+    this.slowMoTimer = 0;
+    this.cobraTimer = 0;
+    this.cobraCooldown = 0;
     this.wasAfterburner = false;
     this.trapCooldown = 0;
 
@@ -776,6 +832,15 @@ export class GameEngine {
     if (isBoss) {
       applyLiveryTint(group, 0x8f1d2c);
       group.scale.setScalar(1.22);
+
+      // Glowing twin engine/reactor critical weakpoints (2.2x hit damage)
+      const wpGeo = new THREE.SphereGeometry(1.15, 10, 10);
+      const wpMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+      for (const wx of [-3.4, 3.4]) {
+        const core = new THREE.Mesh(wpGeo, wpMat);
+        core.position.set(wx, 0.35, 4.3);
+        group.add(core);
+      }
     }
     group.position.copy(pos);
     this.scene.add(group);
@@ -836,11 +901,16 @@ export class GameEngine {
 
   private loop = (): void => {
     this.animFrameId = requestAnimationFrame(this.loop);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const rawDt = Math.min(this.clock.getDelta(), 0.05);
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+    }
+    const timeScale = this.slowMoTimer > 0 ? 0.28 : 1.0;
+    const dt = rawDt * timeScale;
     this.elapsed += dt;
 
     if (this.mode === 'hangar') {
-      this.updateHangar(dt);
+      this.updateHangar(rawDt);
     } else if (this.mode === 'playing') {
       this.updateGameplay(dt);
     }
@@ -968,11 +1038,19 @@ export class GameEngine {
     this.updateFlares(dt);
     this.particles.update(dt);
     this.updateCamera(dt);
-    this.env.update(this.elapsed, this.playerPos, dt);
+    const thunder = this.env.update(this.elapsed, this.playerPos, dt);
+    if (thunder) {
+      this.sound.playExplosion(0.28);
+    }
+
+    if (this.rearmRingMesh) {
+      const pulse = 0.85 + 0.15 * Math.sin(this.elapsed * 3.5);
+      this.rearmRingMesh.scale.setScalar(pulse);
+      (this.rearmRingMesh.material as THREE.MeshBasicMaterial).opacity =
+        this.rearming ? 0.85 : this.save.weather === 'night' || this.save.weather === 'storm' ? 0.55 : 0.35;
+    }
 
     const activeIncoming = this.missiles.some((m) => !m.fromPlayer && !m.flaredOff && !m.targetCarrier);
-    this.cockpitRig.update(this.cameraMode === 'cockpit', activeIncoming, this.elapsed);
-
     if (this.enemies.length === 0) {
       this.waveTransitionTimer += dt;
       if (this.waveTransitionTimer === dt) {
@@ -997,6 +1075,22 @@ export class GameEngine {
     const headingDeg = ((THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) % 360) + 360) % 360;
 
     const afterburner = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.catapultTimer > 0;
+    const throttleFrac = THREE.MathUtils.clamp(
+      (this.playerSpeed - this.effMinSpeed) / (this.effAfterburner - this.effMinSpeed),
+      0,
+      1
+    );
+    this.cockpitRig.update(this.cameraMode === 'cockpit', activeIncoming, this.elapsed, {
+      speedKts: this.playerSpeed * 3.4,
+      altitudeFt: Math.max(0, this.playerPos.y * 12),
+      throttle: throttleFrac,
+      afterburner,
+      hpFrac: this.playerHp / this.effMaxHp,
+      pitchDeg,
+      rollDeg,
+      weaponLabel: this.activeWeapon.toUpperCase(),
+      lockReady: this.lockProgress >= 1
+    });
 
     this.hud.render(
       {
@@ -1184,56 +1278,89 @@ export class GameEngine {
     const upBefore = new THREE.Vector3(0, 1, 0).applyQuaternion(this.playerQuat);
     const rightBefore = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerQuat);
 
-    const desiredYawRate = THREE.MathUtils.clamp(turnInput, -1.2, 1.2) * this.effTurnRate;
-    let desiredPitchRate = THREE.MathUtils.clamp(pitchInput, -1.2, 1.2) * this.effPitchSpeed * 1.35;
+    if (this.cobraCooldown > 0) this.cobraCooldown = Math.max(0, this.cobraCooldown - dt);
 
-    // Soft pitch cushion near vertical only during upright mouse steering (keyboard W/S loops 360 deg freely)
-    if (mouseUsed && upBefore.y > 0.25) {
-      if (fwdBefore.y > 0.90 && desiredPitchRate > 0) {
-        desiredPitchRate *= THREE.MathUtils.smoothstep(0.97, 0.90, fwdBefore.y);
-      } else if (fwdBefore.y < -0.90 && desiredPitchRate < 0) {
-        desiredPitchRate *= THREE.MathUtils.smoothstep(-0.97, -0.90, fwdBefore.y);
+    // Cobra / Immelmann 180-deg Quick-Flip Maneuver (0.48s half-loop pitch + 0.24s snap roll upright)
+    if (this.cobraTimer > 0) {
+      const prevTimer = this.cobraTimer;
+      this.cobraTimer = Math.max(0, this.cobraTimer - dt);
+      const totalDur = 0.72;
+      const pitchDur = 0.48;
+      const tStart = totalDur - prevTimer;
+      const tEnd = totalDur - this.cobraTimer;
+
+      // Exact half-loop pitch integral during [0, 0.48s]
+      if (tStart < pitchDur) {
+        const a0 = Math.max(0, tStart) / pitchDur;
+        const a1 = Math.min(pitchDur, tEnd) / pitchDur;
+        const stepPitch = ((a1 - Math.sin(2 * Math.PI * a1) / (2 * Math.PI)) - (a0 - Math.sin(2 * Math.PI * a0) / (2 * Math.PI))) * Math.PI;
+        const qCobraPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), stepPitch);
+        this.playerQuat.multiply(qCobraPitch).normalize();
       }
-    }
-
-    const damp = 1 - Math.exp(-dt * 9.0);
-    this.smoothYawRate = THREE.MathUtils.lerp(this.smoothYawRate, desiredYawRate, damp);
-    this.smoothPitchRate = THREE.MathUtils.lerp(this.smoothPitchRate, desiredPitchRate, damp);
-
-    // Wing-level stabilizer using exact local bank relative to the nearest horizon (zero +-PI wrap cuts)
-    const levelHoriz = Math.hypot(rightBefore.y, upBefore.y);
-    const horizWeight = THREE.MathUtils.smoothstep(levelHoriz, 0.25, 0.55);
-    let desiredRollRate = 0;
-
-    if (manualRollInput !== 0) {
-      desiredRollRate = manualRollInput * 2.8;
-    } else if (horizWeight > 0) {
-      if (upBefore.y > 0.22) {
-        const uprightFade = THREE.MathUtils.smoothstep(upBefore.y, 0.22, 0.65);
-        const bankAngle = Math.atan2(rightBefore.y, upBefore.y);
-        const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
-        desiredRollRate = THREE.MathUtils.clamp((targetBank - bankAngle) * 5.2, -3.2, 3.2) * uprightFade * horizWeight;
-      } else if (upBefore.y < -0.22) {
-        // Inverted wings-level stabilizer: keeps upside-down flight rock-steady instead of violently flipping!
-        const invertedFade = THREE.MathUtils.smoothstep(-upBefore.y, 0.22, 0.65);
-        const invBankAngle = Math.atan2(-rightBefore.y, -upBefore.y);
-        const targetInvBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.42, -0.58, 0.58);
-        desiredRollRate = THREE.MathUtils.clamp((targetInvBank - invBankAngle) * 4.5, -2.8, 2.8) * invertedFade * horizWeight;
+      // Exact 180-deg upright snap roll during [0.48s, 0.72s]
+      if (tEnd > pitchDur) {
+        const rollDur = totalDur - pitchDur;
+        const b0 = Math.max(0, tStart - pitchDur) / rollDur;
+        const b1 = Math.min(rollDur, tEnd - pitchDur) / rollDur;
+        const stepRoll = (b1 - b0) * Math.PI;
+        const qCobraRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), stepRoll);
+        this.playerQuat.multiply(qCobraRoll).normalize();
       }
+      this.smoothYawRate = 0;
+      this.smoothPitchRate = 0;
+      this.smoothRollRate = 0;
+    } else {
+      const desiredYawRate = THREE.MathUtils.clamp(turnInput, -1.2, 1.2) * this.effTurnRate;
+      let desiredPitchRate = THREE.MathUtils.clamp(pitchInput, -1.2, 1.2) * this.effPitchSpeed * 1.35;
+
+      // Soft pitch cushion near vertical only during upright mouse steering (keyboard W/S loops 360 deg freely)
+      if (mouseUsed && upBefore.y > 0.25) {
+        if (fwdBefore.y > 0.90 && desiredPitchRate > 0) {
+          desiredPitchRate *= THREE.MathUtils.smoothstep(0.97, 0.90, fwdBefore.y);
+        } else if (fwdBefore.y < -0.90 && desiredPitchRate < 0) {
+          desiredPitchRate *= THREE.MathUtils.smoothstep(-0.97, -0.90, fwdBefore.y);
+        }
+      }
+
+      const damp = 1 - Math.exp(-dt * 9.0);
+      this.smoothYawRate = THREE.MathUtils.lerp(this.smoothYawRate, desiredYawRate, damp);
+      this.smoothPitchRate = THREE.MathUtils.lerp(this.smoothPitchRate, desiredPitchRate, damp);
+
+      // Wing-level stabilizer using exact local bank relative to the nearest horizon (zero +-PI wrap cuts)
+      const levelHoriz = Math.hypot(rightBefore.y, upBefore.y);
+      const horizWeight = THREE.MathUtils.smoothstep(levelHoriz, 0.25, 0.55);
+      let desiredRollRate = 0;
+
+      if (manualRollInput !== 0) {
+        desiredRollRate = manualRollInput * 2.8;
+      } else if (horizWeight > 0) {
+        if (upBefore.y > 0.22) {
+          const uprightFade = THREE.MathUtils.smoothstep(upBefore.y, 0.22, 0.65);
+          const bankAngle = Math.atan2(rightBefore.y, upBefore.y);
+          const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
+          desiredRollRate = THREE.MathUtils.clamp((targetBank - bankAngle) * 5.2, -3.2, 3.2) * uprightFade * horizWeight;
+        } else if (upBefore.y < -0.22) {
+          // Inverted wings-level stabilizer: keeps upside-down flight rock-steady instead of violently flipping!
+          const invertedFade = THREE.MathUtils.smoothstep(-upBefore.y, 0.22, 0.65);
+          const invBankAngle = Math.atan2(-rightBefore.y, -upBefore.y);
+          const targetInvBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.42, -0.58, 0.58);
+          desiredRollRate = THREE.MathUtils.clamp((targetInvBank - invBankAngle) * 4.5, -2.8, 2.8) * invertedFade * horizWeight;
+        }
+      }
+      this.smoothRollRate = THREE.MathUtils.lerp(this.smoothRollRate, desiredRollRate, damp);
+
+      // Yaw around smoothly blended up axis (world +Y when upright, world -Y when inverted, local up through knife-edge/vertical)
+      const worldUpBlend =
+        THREE.MathUtils.smoothstep(Math.abs(upBefore.y), 0.25, 0.70) *
+        THREE.MathUtils.smoothstep(levelHoriz, 0.30, 0.65);
+      const signedWorldUp = new THREE.Vector3(0, upBefore.y >= 0 ? 1 : -1, 0);
+      const yawAxis = upBefore.clone().lerp(signedWorldUp, worldUpBlend).normalize();
+
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(yawAxis, this.smoothYawRate * dt);
+      const qLocalPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.smoothPitchRate * dt);
+      const qLocalRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.smoothRollRate * dt);
+      this.playerQuat.premultiply(qYaw).multiply(qLocalPitch).multiply(qLocalRoll).normalize();
     }
-    this.smoothRollRate = THREE.MathUtils.lerp(this.smoothRollRate, desiredRollRate, damp);
-
-    // Yaw around smoothly blended up axis (world +Y when upright, world -Y when inverted, local up through knife-edge/vertical)
-    const worldUpBlend =
-      THREE.MathUtils.smoothstep(Math.abs(upBefore.y), 0.25, 0.70) *
-      THREE.MathUtils.smoothstep(levelHoriz, 0.30, 0.65);
-    const signedWorldUp = new THREE.Vector3(0, upBefore.y >= 0 ? 1 : -1, 0);
-    const yawAxis = upBefore.clone().lerp(signedWorldUp, worldUpBlend).normalize();
-
-    const qYaw = new THREE.Quaternion().setFromAxisAngle(yawAxis, this.smoothYawRate * dt);
-    const qLocalPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.smoothPitchRate * dt);
-    const qLocalRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.smoothRollRate * dt);
-    this.playerQuat.premultiply(qYaw).multiply(qLocalPitch).multiply(qLocalRoll).normalize();
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
     const rightNow = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerQuat);
@@ -1662,10 +1789,16 @@ export class GameEngine {
           const perp = toE.clone().addScaledVector(fireDir, -proj).length();
           if (perp < e.radius + 12) {
             hitDist = proj;
-            this.particles.spawnExplosion(e.position, 0.75);
+            const hitPoint = start.clone().addScaledVector(fireDir, proj);
+            let finalDmg = 78;
+            if (e.isBoss && this.isBossWeakpointHit(e, hitPoint)) {
+              finalDmg = Math.round(78 * 2.2);
+              this.showBanner('RAILGUN WEAKPOINT CRIT // 2.2X DMG!', 1.2);
+            }
+            this.particles.spawnExplosion(hitPoint, 0.85);
             this.hitMarkerTimer = 0.25;
             this.sound.playHit();
-            this.damageEnemy(ei, 78);
+            this.damageEnemy(ei, finalDmg);
           }
         }
       }
@@ -2075,7 +2208,12 @@ export class GameEngine {
             this.particles.spawnHitSpark(p.position);
             this.hitMarkerTimer = 0.14;
             this.sound.playHit();
-            this.damageEnemy(ei, p.damage);
+            let finalDmg = p.damage;
+            if (e.isBoss && this.isBossWeakpointHit(e, p.position)) {
+              finalDmg = Math.round(p.damage * 2.2);
+              this.showBanner('WEAKPOINT CRIT // 2.2X DMG', 0.9);
+            }
+            this.damageEnemy(ei, finalDmg);
             remove = true;
             break;
           }
@@ -2311,11 +2449,33 @@ export class GameEngine {
     }
   }
 
+  private isBossWeakpointHit(e: EnemyEntity, hitPos: THREE.Vector3): boolean {
+    if (!e.isBoss) return false;
+    for (const wx of [-4.2, 4.2]) {
+      const wp = new THREE.Vector3(wx, 0.4, 5.2).applyQuaternion(e.quaternion).add(e.position);
+      if (hitPos.distanceTo(wp) < 6.8) return true;
+    }
+    return false;
+  }
+
+  public triggerCobraFlip(): void {
+    if (this.mode !== 'playing' || this.catapultTimer > 0 || this.cobraTimer > 0 || this.cobraCooldown > 0) return;
+    this.cobraTimer = 0.72;
+    this.cobraCooldown = 1.4;
+    this.sonicCone.trigger();
+    this.sound.playSonicBoom();
+    this.showBanner('COBRA // IMMELMANN 180° REVERSAL', 1.5, true);
+  }
+
   private damageEnemy(idx: number, dmg: number): void {
     const e = this.enemies[idx];
     if (!e) return;
     e.hp -= dmg;
     if (e.hp <= 0) {
+      if (e.isBoss) {
+        this.slowMoTimer = 0.65;
+        this.screenShake = Math.max(this.screenShake, 0.6);
+      }
       if (e.isNaval) {
         this.particles.spawnSplash(e.position, 2.8);
         this.particles.spawnExplosion(e.position.clone().add(new THREE.Vector3(0, 6, 0)), 2.2);
@@ -2535,6 +2695,8 @@ export class GameEngine {
       mouseSteer: this.save.mouseSteer,
       sensitivity: this.save.sensitivity,
       gearDeployed: this.gearDeployed,
+      weather: this.save.weather,
+      cobraReady: this.cobraCooldown <= 0 && this.cobraTimer <= 0,
       bannerMsg: this.bannerMsg
     });
   }
@@ -2575,6 +2737,8 @@ export class GameEngine {
       else if (e.code === 'BracketRight') this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom + 0.1, 0.65, 1.65);
       else if (e.code === 'KeyM') this.toggleMute();
       else if (e.code === 'KeyN') this.toggleMusic();
+      else if (e.code === 'KeyO') this.cycleWeather();
+      else if (e.code === 'KeyK') this.triggerCobraFlip();
       else if (e.code === 'KeyI') this.toggleInvertPitch();
       else if (e.code === 'KeyT') this.toggleMouseSteer();
       else if (e.code === 'Tab') {
