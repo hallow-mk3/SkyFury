@@ -310,8 +310,26 @@ export const AIRCRAFT_SPECS: Record<PlayableJetId, AircraftSpec> = {
   }
 };
 
-export type EnemyKind = 'su30' | 'su57' | 'b2' | 'submarine' | 'sam_site';
+export type EnemyKind = 'su30' | 'su57' | 'b2' | 'submarine' | 'sam_site' | 'cruiser';
 export type WingmanOrder = 'attack' | 'cover' | 'carrier';
+export type LiveryPreset = 'default' | 'slate' | 'arctic' | 'crimson' | 'gold';
+export type FlamePreset = 'default' | 'amber' | 'cyan' | 'crimson' | 'emerald';
+
+export const LIVERY_TINTS: Record<LiveryPreset, number | undefined> = {
+  default: undefined,
+  slate: 0x334155,
+  arctic: 0xcbd5e1,
+  crimson: 0x991b1b,
+  gold: 0xd97706
+};
+
+export const FLAME_COLORS: Record<FlamePreset, number | undefined> = {
+  default: undefined,
+  amber: 0xff9f43,
+  cyan: 0x22d3ee,
+  crimson: 0xf43f5e,
+  emerald: 0x10b981
+};
 
 export interface FloatingDamage {
   worldPos: THREE.Vector3;

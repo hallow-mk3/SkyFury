@@ -71,6 +71,24 @@
             <div class="tab-body active" id="tab-specs">
               <div id="diff-tagline" class="diff-line">EASY // Forgiving arcade flight</div>
               <div id="jet-detail" class="jet-detail"></div>
+              <div class="custom-row">
+                <span>PAINT</span>
+                <div class="swatch-strip" id="livery-strip">
+                  <button class="swatch active" data-livery="default" title="Default" style="background:#64748b"></button>
+                  <button class="swatch" data-livery="slate" title="Stealth Slate" style="background:#334155"></button>
+                  <button class="swatch" data-livery="arctic" title="Arctic" style="background:#cbd5e1"></button>
+                  <button class="swatch" data-livery="crimson" title="Crimson Ace" style="background:#991b1b"></button>
+                  <button class="swatch" data-livery="gold" title="Gold Prototype" style="background:#d97706"></button>
+                </div>
+                <span>FLAME</span>
+                <div class="swatch-strip" id="flame-strip">
+                  <button class="swatch active" data-flame="default" title="Default" style="background:#e2e8f0"></button>
+                  <button class="swatch" data-flame="amber" title="Solar Amber" style="background:#ff9f43"></button>
+                  <button class="swatch" data-flame="cyan" title="Plasma Cyan" style="background:#22d3ee"></button>
+                  <button class="swatch" data-flame="crimson" title="Crimson Pulse" style="background:#f43f5e"></button>
+                  <button class="swatch" data-flame="emerald" title="Emerald" style="background:#10b981"></button>
+                </div>
+              </div>
               <div class="sens-box">
                 <div class="sens-row">
                   <span>STEER SENSITIVITY</span>
@@ -100,6 +118,8 @@
                 <div><span>FIRE SECONDARY</span><b>RMB / F / X(PAD)</b></div>
                 <div><span>4X SALVO / JDAM</span><b>R / B</b></div>
                 <div><span>FLARES / GEAR</span><b>X / L / RB</b></div>
+                <div><span>A/B BURNER LOCK</span><b>SHIFT / U</b></div>
+                <div><span>ECM STEALTH JAM</span><b>J</b></div>
                 <div><span>COBRA 180° FLIP</span><b>K / Y(PAD)</b></div>
                 <div><span>VIPER-2 ORDER</span><b>Z</b></div>
                 <div><span>SKY / WEATHER</span><b>O</b></div>
@@ -115,10 +135,13 @@
         <!-- Clean Bottom Dock: 6 Aircraft Tabs + Launch CTA -->
         <footer class="bottom-dock">
           <div id="jet-cards" class="jet-roster"></div>
-          <button id="launch-btn" class="launch-cta">
-            <span id="launch-btn-title">LAUNCH SORTIE</span>
-            <span id="launch-btn-sub" class="cta-sub">CATAPULT READY</span>
-          </button>
+          <div class="launch-stack">
+            <button id="launch-btn" class="launch-cta">
+              <span id="launch-btn-title">LAUNCH SORTIE</span>
+              <span id="launch-btn-sub" class="cta-sub">CATAPULT READY</span>
+            </button>
+            <button id="practice-btn" class="practice-cta">FREE FLIGHT TRAINING</button>
+          </div>
         </footer>
       </div>
     </div>
@@ -162,11 +185,14 @@
             <button class="cam-pill" data-cam="target_cam" title="F8">LOCK</button>
           </div>
           <div class="sys-strip">
+            <button id="btn-ab" class="sys-btn" title="U Key">A/B: CRUISE</button>
+            <button id="btn-ecm" class="sys-btn" title="J Key">ECM: RDY</button>
             <button id="btn-wingman" class="sys-btn" title="Z Key">VIPER: ATK</button>
             <button id="btn-weather" class="sys-btn" title="O Key">SKY: STORM</button>
             <button id="btn-cobra" class="sys-btn" title="K Key">FLIP: RDY</button>
             <button id="btn-mouse" class="sys-btn">MOUSE: ON</button>
             <button id="btn-invert" class="sys-btn">PITCH: STD</button>
+            <button id="btn-voice" class="sys-btn">VOICE: ON</button>
             <button id="btn-music" class="sys-btn">MUSIC: ON</button>
             <button id="btn-mute" class="sys-btn">AUDIO: ON</button>
             <button id="btn-pause" class="sys-btn">ESC</button>
@@ -185,11 +211,12 @@
       <!-- First-Sortie Quick-Start Bar -->
       <div id="hud-quickstart" class="quickstart-strip hidden">
         <span><b>MOUSE / WASD</b> FLY</span>
+        <span><b>U / SHIFT</b> A/B BURNER</span>
         <span><b>SPACE / LMB</b> CANNON</span>
         <span><b>F / RMB</b> MISSILE</span>
-        <span><b>K</b> 180° COBRA FLIP</span>
-        <span><b>Z</b> VIPER ORDER</span>
-        <span><b>O</b> SKY</span>
+        <span><b>J</b> ECM CLOAK</span>
+        <span><b>K</b> COBRA 180°</span>
+        <span><b>Z</b> VIPER-2</span>
       </div>
 
       <!-- Bottom Center: 5-Mode Ordnance Bar -->

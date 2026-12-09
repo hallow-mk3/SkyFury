@@ -32,6 +32,7 @@ export class AfterburnerRig {
   private plumeMat: THREE.ShaderMaterial;
   private coreMat: THREE.ShaderMaterial;
   private nozzleRings: THREE.Mesh[] = [];
+  private ringMat: THREE.MeshBasicMaterial;
   private plumes: THREE.Mesh[] = [];
   private cores: THREE.Mesh[] = [];
 
@@ -127,6 +128,7 @@ export class AfterburnerRig {
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
+    this.ringMat = ringMat;
 
     for (const n of nozzles) {
       // Glowing inner turbine ring sitting flush inside the nozzle
@@ -158,22 +160,33 @@ export class AfterburnerRig {
     this.update(0, 0.45, false);
   }
 
-  public update(time: number, throttleNorm: number, afterburner: boolean): void {
+  public setFlameColor(hex: number): void {
+    const col = new THREE.Color(hex);
+    this.plumeMat.uniforms.uColor.value.copy(col);
+    this.coreMat.uniforms.uColor.value.copy(col);
+    this.ringMat.color.copy(col).lerp(new THREE.Color(0xffffff), 0.55);
+  }
+
+  public update(time: number, throttleNorm: number, afterburner: boolean, overdrive = false): void {
     this.plumeMat.uniforms.uTime.value = time;
     this.coreMat.uniforms.uTime.value = time;
 
-    const intensity = afterburner ? 1.0 : THREE.MathUtils.clamp(0.28 + throttleNorm * 0.45, 0.25, 0.78);
+    const intensity = afterburner
+      ? (overdrive ? 1.35 : 1.12)
+      : THREE.MathUtils.clamp(0.28 + throttleNorm * 0.45, 0.25, 0.78);
     this.plumeMat.uniforms.uIntensity.value = intensity;
     this.coreMat.uniforms.uIntensity.value = intensity;
 
-    const len = afterburner ? 5.6 + Math.sin(time * 48) * 0.35 : 1.7 + throttleNorm * 1.4;
-    const radScale = afterburner ? 1.08 : 0.78;
+    const len = afterburner
+      ? (overdrive ? 7.6 : 6.2) + Math.sin(time * 52) * 0.42
+      : 1.7 + throttleNorm * 1.4;
+    const radScale = afterburner ? (overdrive ? 1.24 : 1.12) : 0.78;
 
     for (const p of this.plumes) {
       p.scale.set(radScale, radScale, len);
     }
     for (const c of this.cores) {
-      c.scale.set(radScale, radScale, len * 0.86);
+      c.scale.set(radScale, radScale, len * 0.88);
     }
   }
 }

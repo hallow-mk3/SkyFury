@@ -20,11 +20,12 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 - **Multi-Threat Naval & Air Waves** ([src/game/GameEngine.ts](src/game/GameEngine.ts))
   - **Enemy Dogfighters:** `Su-30` and `Su-57` interceptors with contrails and glowing engine plumes
   - **Stealth Bomber Raids:** High-altitude `B-2 Spirit` bombers opening bomb bays to strike the `USS Nimitz`
-  - **Coastal Archipelago Islands & SAM Radar Batteries:** 6 volcanic sea-stack islands with shoreline surf halos and destructible coastal `SAM BATTERY` emplacements firing SAMs & AA tracers
+  - **Livery Paint & Flame Customizer + Free-Flight Practice:** Customize hull paint presets (`Slate`, `Arctic`, `Crimson`, `Gold`) & afterburner flame plumes live in the Hangar, or launch **Free-Flight Training** for stunt/trap practice
+  - **Coastal Archipelago Islands, SAM Batteries & Missile Cruisers:** 6 volcanic sea-stack islands with destructible `SAM BATTERY` radar emplacements plus armored guided-missile `CRUISER` flagships every 2 waves
   - **Diving Submarines & Surface Torpedoes:** `Type XXI` submarines alternating between surface patrols and periscope dives with white V-wake foam ribbons and interceptable torpedoes
-  - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares, glowing **2.2× Critical Weakpoint Turbines**, and cinematic **Slow-Mo Kill-Cam** splashes
-  - **USS Nimitz (CVN-68) Carrier Strike Group:** Catapult takeoff, illuminated night deck runway lights, glowing hover-rearm beacon ring, white V-wake ribbons on carrier & 2 flanking **Escort Destroyers**, CIWS, and **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
-  - **Allied Wingman (`VIPER-2`) Tactical Orders (`Z`):** Cycle `ATTACK` / `COVER ME` / `GUARD CARRIER` commands live mid-flight with radio callouts
+  - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares, glowing **2.2× Critical Weakpoint Turbines**, siren arrivals, and **Slow-Mo Kill-Cam** splashes
+  - **Human-Like AI Teammate (`VIPER-2`) With Voice Radio (`Z`):** Evaluates combat threats in real time (`HUNTING BOSS`, `CLEARING SIX`, `GUARDING CVN-68`), speaks tactical callouts via Web Speech synthesis, and obeys `Attack` / `Cover` / `Carrier` orders
+  - **Sky Tanker Refuel Orbit & Parachute Supply Crates:** High-altitude `480m` refueling ring + descending emerald supply pods granting hull repair & `10s` Weapon Overdrive
   - **Dynamic Wave Contracts, Medals, Floating Damage & Ace Leaderboard:** Per-wave bonus contracts, unlockable Hangar Medals, rising `+CRIT`/`SPLASH` hit popups, G-force vignette, Mach shockwave flash, and Top-5 Sortie High Scores
 
 - **5 Secondary Ordnance Modes + 20mm Vulcan** ([src/assets/OrdnanceBuilder.ts](src/assets/OrdnanceBuilder.ts))
@@ -40,7 +41,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
   - **4-Point Hull Buoyancy Physics:** Both the `USS Nimitz` and `Type XXI` submarines heave, pitch, and roll on live ocean swells
   - **GLSL Mach Shock-Diamond Afterburners** aligned to each aircraft's exact exhaust nozzles + **Sonic Vapor Cone** + **Supersonic HUD Speed-Lines** + subtle **UnrealBloomPass** post-processing
   - **Volumetric 3D Cloud Decks, Sun Lens Glare & Storm Lightning:** Infinite wrapping multi-altitude cloud layers, directional sun corona flare, thunder-flash lightning in `TEMPEST` storm mode, and live sky switching (`O`)
-  - **3D Working Cockpit Canopy (`F3`), Live MFD Screens & Holographic Gun Funnel + Procedural Web Audio & Synth Music (`N`)** ([src/audio/SoundEngine.ts](src/audio/SoundEngine.ts))
+  - **Upgraded 3D Fighter Cockpit (`F3`), Animated Throttle, G-Meter & Missile LEDs:** Detailed side consoles, sliding HOTAS throttle grip, brow Missile/A-B/ECM/Fox-2 indicator lamps, live `G` gauge, and 3D holographic gun funnel ([src/fx/CockpitRig.ts](src/fx/CockpitRig.ts))
+  - **Upgraded Explosion Shockwaves, Water Spray Rooster-Tail & Tracer Streaks:** Expanding additive shockwave rings, flying debris embers, `< 22m` sea-skimming mist plumes, and hyper-velocity 20mm tracer bolts ([src/fx/ParticleSystem.ts](src/fx/ParticleSystem.ts))
   - **Ballistic Intercept Reticle & 3D Missile Threat Chevrons:** Dynamic lead pipper with `SHOOT` alignment cue + pulsing directional RWR arrows around center HUD
 
 ---
@@ -51,7 +53,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 |---|---|
 | **Steer / Pitch / Loops** | `Mouse` or `W / S / A / D` / `Arrow Keys` (Hold `W`/`Up` for 360° loops; auto-stabilizer levels wings) |
 | **Sideways Slip / Barrel Roll** | `Q / E` |
-| **Afterburner / Airbrake** | `Shift` / `Ctrl` or `C` |
+| **Afterburner / A-B Lock / Brake** | `Shift` / `U` (Continuous Lock) / `Ctrl` or `C` |
+| **ECM Stealth Jammer** | `J` (`4.8s` radar scramble) |
 | **20mm Vulcan Cannon** | `Left Click` or `Space` |
 | **Select Ordnance (1–5)** | `1`–`5` or `Mouse Wheel` |
 | **Fire Selected Ordnance** | `Right Click` or `F` (`R` = 4× Salvo, `B` = JDAM Bomb) |

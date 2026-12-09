@@ -10,11 +10,40 @@ export class SoundEngine {
   private lastLockBeep = 0;
   private lastAlertBeep = 0;
   public musicEnabled = true;
+  public voiceEnabled = true;
+  private lastSpeechAt = 0;
   private nextBeatTime = 0;
   private beatStep = 0;
 
   public setMusicEnabled(enabled: boolean): void {
     this.musicEnabled = enabled;
+  }
+
+  public setVoiceEnabled(enabled: boolean): void {
+    this.voiceEnabled = enabled;
+    if (!enabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  public speakRadio(text: string, urgent = false): void {
+    if (this.muted || !this.voiceEnabled) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const now = performance.now();
+    if (!urgent && now - this.lastSpeechAt < 4500) return;
+    if (urgent && now - this.lastSpeechAt < 1800) return;
+    this.lastSpeechAt = now;
+    this.playRadioChirp();
+    try {
+      if (urgent) window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.14;
+      u.pitch = 0.92;
+      u.volume = 0.72;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // Ignore synthesis availability issues
+    }
   }
 
   public updateMusic(active: boolean, intensity: number): void {
@@ -162,8 +191,49 @@ export class SoundEngine {
 
   public setMuted(m: boolean): void {
     this.muted = m;
+    if (m && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(m ? 0 : 0.45, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  public playAfterburnerEngage(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(140, now);
+    filter.frequency.exponentialRampToValueAtTime(720, now + 0.35);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.45);
+  }
+
+  public playBossSiren(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.28;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.exponentialRampToValueAtTime(640, t + 0.22);
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.25);
     }
   }
 

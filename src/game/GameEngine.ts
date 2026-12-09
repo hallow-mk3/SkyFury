@@ -6,11 +6,14 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   AIRCRAFT_SPECS,
   DIFFICULTIES,
+  FLAME_COLORS,
+  LIVERY_TINTS,
   type CameraMode,
   type ContractState,
   type DifficultyId,
   type EnemyEntity,
   type EnemyKind,
+  type FlamePreset,
   type Flare,
   type FloatingDamage,
   type GameMode,
@@ -18,6 +21,7 @@ import {
   type HomingMissile,
   type KillBreakdown,
   type KillFeedItem,
+  type LiveryPreset,
   type PlayableJetId,
   type Projectile,
   type SecondaryWeaponId,
@@ -29,11 +33,14 @@ import {
 } from '../types';
 import { applyLiveryTint, createAircraftAnimRig, ModelLibrary, type AircraftAnimRig } from '../assets/ModelLoader';
 import {
+  createCruiserMesh,
   createEscortDestroyerMesh,
   createIslandMesh,
   createJdamMesh,
   createRocketMesh,
   createSamBatteryMesh,
+  createSupplyPodMesh,
+  createTankerRingMesh,
   createTorpedoMesh,
   createWakeMesh
 } from '../assets/OrdnanceBuilder';
@@ -105,12 +112,19 @@ export interface GameUICallbacks {
     difficulty: DifficultyId;
     muted: boolean;
     musicEnabled: boolean;
+    voiceRadio: boolean;
     invertPitch: boolean;
     mouseSteer: boolean;
     sensitivity: number;
     gearDeployed: boolean;
     weather: WeatherMode;
     wingmanOrder: WingmanOrder;
+    wingmanThought: string;
+    afterburnerLocked: boolean;
+    ecmActive: boolean;
+    ecmCooldown: number;
+    overdriveTimer: number;
+    practiceMode: boolean;
     cobraReady: boolean;
     quickStartVisible: boolean;
     bannerMsg: string | null;
@@ -214,6 +228,10 @@ export class GameEngine {
   // Allied Wingman (VIPER-2)
   private wingman: WingmanEntity | null = null;
   private wingmanOrder: WingmanOrder = 'attack';
+  private wingmanThought = 'SCANNING AIRSPACE';
+  private wingmanThinkTimer = 0;
+  private lastLowHpVoice = -99;
+  private lastIncomingVoice = -99;
 
   // Effective upgraded + difficulty-scaled player stats
   private effAfterburner = 265;
@@ -256,8 +274,17 @@ export class GameEngine {
   private hitIndicators: HitIndicator[] = [];
   private floatingHits: FloatingDamage[] = [];
   private killFeed: KillFeedItem[] = [];
+  private supplyPods: { mesh: THREE.Group; pos: THREE.Vector3; life: number }[] = [];
+  private tankerRingMesh: THREE.Group | null = null;
+  private tankerPos = new THREE.Vector3(0, 480, -680);
   private contract: ContractState | null = null;
   private sessionMedals: string[] = [];
+
+  private afterburnerLocked = false;
+  private ecmTimer = 0;
+  private ecmCooldown = 0;
+  private overdriveTimer = 0;
+  private practiceMode = false;
 
   private lockedTargetId: number | null = null;
   private multiLockIds: number[] = [];
@@ -306,7 +333,7 @@ export class GameEngine {
   private animFrameId = 0;
   private uiSyncTimer = 0;
 
-  private bulletGeo = new THREE.CylinderGeometry(0.22, 0.22, 6.2, 6);
+  private bulletGeo = new THREE.CylinderGeometry(0.14, 0.14, 14.0, 6);
   private flareGeo = new THREE.SphereGeometry(0.65, 6, 6);
 
   constructor(canvas: HTMLCanvasElement, hudCanvas: HTMLCanvasElement, radarCanvas: HTMLCanvasElement, callbacks: GameUICallbacks) {
@@ -442,6 +469,12 @@ export class GameEngine {
     });
 
     this.sound.setMusicEnabled(this.save.musicEnabled);
+    this.sound.setVoiceEnabled(this.save.voiceRadio);
+
+    if (this.tankerRingMesh) this.scene.remove(this.tankerRingMesh);
+    this.tankerRingMesh = createTankerRingMesh();
+    this.tankerRingMesh.position.copy(this.tankerPos);
+    this.scene.add(this.tankerRingMesh);
   }
 
   public setWeather(mode: WeatherMode): void {
@@ -485,6 +518,57 @@ export class GameEngine {
     writeSaveData(this.save);
     this.emitHudState();
     return this.save.musicEnabled;
+  }
+
+  public toggleVoiceRadio(): boolean {
+    this.save.voiceRadio = !this.save.voiceRadio;
+    this.sound.setVoiceEnabled(this.save.voiceRadio);
+    writeSaveData(this.save);
+    this.emitHudState();
+    return this.save.voiceRadio;
+  }
+
+  public setLivery(preset: LiveryPreset): void {
+    this.save.livery = preset;
+    writeSaveData(this.save);
+    if (this.mode === 'hangar') this.setupHangarPreview(this.selectedJet);
+    this.callbacks.onSaveChanged(this.save);
+  }
+
+  public setFlamePreset(preset: FlamePreset): void {
+    this.save.flamePreset = preset;
+    writeSaveData(this.save);
+    if (this.mode === 'hangar') this.setupHangarPreview(this.selectedJet);
+    this.callbacks.onSaveChanged(this.save);
+  }
+
+  public toggleAfterburnerLock(): void {
+    if (this.mode !== 'playing') return;
+    this.afterburnerLocked = !this.afterburnerLocked;
+    if (this.afterburnerLocked) {
+      this.sonicCone.trigger();
+      this.sonicFlash = 1.0;
+      this.sound.playAfterburnerEngage();
+      this.showBanner('AFTERBURNER MODE: ENGAGED [U]', 1.6);
+      this.sound.speakRadio('Viper-2 copies, full afterburner locked in.');
+    } else {
+      this.showBanner('AFTERBURNER MODE: CRUISE', 1.2);
+    }
+    this.emitHudState();
+  }
+
+  public triggerEcmStealth(): void {
+    if (this.mode !== 'playing' || this.ecmTimer > 0 || this.ecmCooldown > 0) return;
+    this.ecmTimer = 4.8;
+    this.ecmCooldown = 14.0;
+    this.sound.playRadioChirp();
+    for (const m of this.missiles) {
+      if (!m.fromPlayer && !m.targetCarrier && !m.flaredOff) {
+        m.flaredOff = true;
+      }
+    }
+    this.showBanner('ECM STEALTH JAMMER // RADAR SCRAMBLED', 2.0, true);
+    this.sound.speakRadio('ECM active — breaking bandit radar locks!');
   }
 
   public unlockOrSelectJet(jetId: PlayableJetId): boolean {
@@ -552,9 +636,11 @@ export class GameEngine {
     this.hangarPreviewGroup.clear();
     const spec = AIRCRAFT_SPECS[jetId];
     const { group, animations } = this.models.instantiate(spec.modelId);
-    applyLiveryTint(group, spec.liveryTint);
+    const liveryHex = LIVERY_TINTS[this.save.livery] ?? spec.liveryTint;
+    const flameHex = FLAME_COLORS[this.save.flamePreset] ?? spec.flameColor;
+    applyLiveryTint(group, liveryHex);
     createAircraftAnimRig(spec.modelId, group, animations, true);
-    this.hangarFlameRig = new AfterburnerRig(group, spec.modelId, spec.flameColor);
+    this.hangarFlameRig = new AfterburnerRig(group, spec.modelId, flameHex);
     this.hangarPreviewGroup.add(group);
     this.hangarPreviewGroup.position.set(0, 40, 14);
     this.hangarPreviewGroup.rotation.set(0.05, 0.25, -0.14);
@@ -562,12 +648,13 @@ export class GameEngine {
     this.playerRoot.visible = false;
   }
 
-  public startMission(jetId?: PlayableJetId): void {
+  public startMission(jetId?: PlayableJetId, practice = false): void {
+    this.practiceMode = practice;
     if (jetId && this.save.unlockedJets.includes(jetId)) {
       this.selectedJet = jetId;
       this.save.selectedJet = jetId;
     }
-    this.save.sorties++;
+    if (!practice) this.save.sorties++;
     writeSaveData(this.save);
     this.sound.init();
     this.clearCombatObjects();
@@ -591,11 +678,13 @@ export class GameEngine {
 
     this.playerRoot.clear();
     const { group, animations } = this.models.instantiate(spec.modelId);
-    applyLiveryTint(group, spec.liveryTint);
+    const liveryHex = LIVERY_TINTS[this.save.livery] ?? spec.liveryTint;
+    const flameHex = FLAME_COLORS[this.save.flamePreset] ?? spec.flameColor;
+    applyLiveryTint(group, liveryHex);
     this.playerModel = group;
     this.playerModel.visible = this.cameraMode !== 'cockpit' && this.cameraMode !== 'nose';
     this.playerRoot.add(group);
-    this.playerFlameRig = new AfterburnerRig(this.playerRoot, spec.modelId, spec.flameColor);
+    this.playerFlameRig = new AfterburnerRig(this.playerRoot, spec.modelId, flameHex);
     this.sonicCone = new SonicVaporCone(this.playerRoot);
 
     this.playerRig = createAircraftAnimRig(spec.modelId, group, animations, false);
@@ -623,6 +712,11 @@ export class GameEngine {
     this.sonicFlash = 0;
     this.quickStartTimer = 10.5;
     this.wingmanOrder = 'attack';
+    this.wingmanThought = 'FORMING ON LEAD';
+    this.afterburnerLocked = false;
+    this.ecmTimer = 0;
+    this.ecmCooldown = 0;
+    this.overdriveTimer = 0;
     this.sessionMedals = [];
     this.wasAfterburner = false;
     this.trapCooldown = 0;
@@ -660,8 +754,14 @@ export class GameEngine {
     this.camLookSmooth.copy(this.playerPos);
 
     this.mode = 'playing';
-    this.spawnWave(1);
-    this.showBanner(`WAVE 1 // ${diff.label} // VIPER-2 ESCORTING`, 3.2, true);
+    if (practice) {
+      this.showBanner('FREE-FLIGHT TRAINING // AEROBATICS & CARRIER TRAPS', 3.4, true);
+      this.sound.speakRadio('Clear skies, Lead. Practice loops, Cobra flips, and carrier traps anytime.');
+    } else {
+      this.spawnWave(1);
+      this.showBanner(`WAVE 1 // ${diff.label} // VIPER-2 ESCORTING`, 3.2, true);
+      this.sound.speakRadio('Viper-2 airborne and on your wing, Lead. Radar contacts ahead!');
+    }
     this.emitHudState();
   }
 
@@ -792,6 +892,7 @@ export class GameEngine {
       bm.mesh.geometry.dispose();
     }
     for (const f of this.flares) this.scene.remove(f.mesh);
+    for (const pod of this.supplyPods) this.scene.remove(pod.mesh);
     if (this.wingman) {
       this.scene.remove(this.wingman.mesh);
       this.wingman = null;
@@ -805,6 +906,7 @@ export class GameEngine {
     this.torpedoes = [];
     this.beams = [];
     this.flares = [];
+    this.supplyPods = [];
     this.hitIndicators = [];
     this.floatingHits = [];
     this.killFeed = [];
@@ -893,13 +995,30 @@ export class GameEngine {
       }
     }
 
+    // Armored Guided-Missile Cruiser Flagship every 2 waves
+    if (waveNum % 2 === 0 || diff.id === 'cranked11') {
+      const side = waveNum % 4 === 0 ? -1 : 1;
+      this.createEnemy('cruiser', new THREE.Vector3(this.carrierPos.x + side * 620, 0, this.carrierPos.z - 880));
+      this.sound.playBossSiren();
+      this.sound.speakRadio('Hostile guided-missile cruiser entered sector — load JDAMs or rockets!', true);
+    }
+    if (isBossWave) {
+      this.sound.playBossSiren();
+      this.sound.speakRadio('Apex Aggressor squadron inbound! Watch those twin glowing turbines!', true);
+    }
+
     this.assignWaveContract(waveNum);
   }
 
   private createEnemy(kind: EnemyKind, pos: THREE.Vector3, isBoss = false): void {
     const diff = DIFFICULTIES[this.save.difficulty];
     const isSam = kind === 'sam_site';
-    const { group, animations } = isSam ? { group: createSamBatteryMesh(), animations: [] } : this.models.instantiate(kind);
+    const isCruiser = kind === 'cruiser';
+    const { group, animations } = isSam
+      ? { group: createSamBatteryMesh(), animations: [] }
+      : isCruiser
+        ? { group: createCruiserMesh(), animations: [] }
+        : this.models.instantiate(kind);
     if (isBoss) {
       applyLiveryTint(group, 0x8f1d2c);
       group.scale.setScalar(1.22);
@@ -916,15 +1035,19 @@ export class GameEngine {
     group.position.copy(pos);
     this.scene.add(group);
 
-    const rig = isSam ? { mixer: null, gearAction: null, weaponAction: null, gearClipDuration: 0 } : createAircraftAnimRig(kind, group, animations, true);
+    const rig = isSam || isCruiser
+      ? { mixer: null, gearAction: null, weaponAction: null, gearClipDuration: 0 }
+      : createAircraftAnimRig(kind, group, animations, true);
 
     const id = this.nextEnemyId++;
-    if (kind !== 'submarine' && !isSam) {
+    if (kind !== 'submarine' && !isSam && !isCruiser) {
       const flameRig = new AfterburnerRig(group, kind, isBoss ? 0xfbbf24 : kind === 'su57' ? 0xf43f5e : 0xff7b29);
       this.enemyFlameRigs.set(id, flameRig);
     }
     if (kind === 'submarine') {
       group.add(createWakeMesh(14, 110));
+    } else if (isCruiser) {
+      group.add(createWakeMesh(28, 195));
     }
 
     const configs: Record<EnemyKind, { label: string; hp: number; speed: number; radius: number; score: number; credits: number; naval: boolean }> = {
@@ -932,7 +1055,8 @@ export class GameEngine {
       su57: { label: 'SU-57', hp: 90, speed: 102, radius: 14, score: 400, credits: 260, naval: false },
       b2: { label: 'B-2 SPIRIT', hp: 175, speed: 70, radius: 24, score: 650, credits: 420, naval: false },
       submarine: { label: 'TYPE XXI SUB', hp: 140, speed: 14, radius: 28, score: 500, credits: 340, naval: true },
-      sam_site: { label: 'SAM BATTERY', hp: 130, speed: 0, radius: 20, score: 450, credits: 320, naval: false }
+      sam_site: { label: 'SAM BATTERY', hp: 130, speed: 0, radius: 20, score: 450, credits: 320, naval: false },
+      cruiser: { label: 'MISSILE CRUISER', hp: 310, speed: 12, radius: 38, score: 950, credits: 650, naval: true }
     };
     const cfg = configs[kind];
 
@@ -1091,6 +1215,52 @@ export class GameEngine {
     if (this.sonicFlash > 0) this.sonicFlash = Math.max(0, this.sonicFlash - dt * 2.1);
     if (this.quickStartTimer > 0) this.quickStartTimer = Math.max(0, this.quickStartTimer - dt);
     if (this.cobraPostTimer > 0) this.cobraPostTimer = Math.max(0, this.cobraPostTimer - dt);
+    if (this.ecmTimer > 0) this.ecmTimer = Math.max(0, this.ecmTimer - dt);
+    if (this.ecmCooldown > 0) this.ecmCooldown = Math.max(0, this.ecmCooldown - dt);
+    if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
+
+    // Sky Tanker Refuel / Repair Orbit Ring
+    if (this.tankerRingMesh) {
+      this.tankerPos.set(
+        this.carrierPos.x + Math.cos(this.elapsed * 0.14) * 520,
+        480,
+        this.carrierPos.z + Math.sin(this.elapsed * 0.14) * 520
+      );
+      this.tankerRingMesh.position.copy(this.tankerPos);
+      this.tankerRingMesh.lookAt(
+        this.carrierPos.x + Math.cos(this.elapsed * 0.14 + 0.2) * 520,
+        480,
+        this.carrierPos.z + Math.sin(this.elapsed * 0.14 + 0.2) * 520
+      );
+      if (this.playerPos.distanceTo(this.tankerPos) < 58) {
+        this.rearmAllOrdnance(35 * dt);
+        this.rearming = true;
+      }
+    }
+
+    // Descending Parachute Supply Pods
+    for (let i = this.supplyPods.length - 1; i >= 0; i--) {
+      const pod = this.supplyPods[i];
+      pod.life -= dt;
+      pod.pos.y = Math.max(this.env.sampleWaveHeight(pod.pos.x, pod.pos.z, this.elapsed) + 4, pod.pos.y - 11 * dt);
+      pod.mesh.position.copy(pod.pos);
+      pod.mesh.rotation.y += dt * 1.4;
+      if (Math.random() < 0.35) {
+        this.particles.spawnSmokeTrail(pod.pos, 0x34d399, 1.4);
+      }
+      if (pod.pos.distanceTo(this.playerPos) < 42) {
+        this.rearmAllOrdnance(55);
+        this.overdriveTimer = 10.0;
+        this.sound.playRadioChirp();
+        this.showBanner('SUPPLY POD CAPTURED // +55 HP & 10S WEAPON OVERDRIVE!', 2.6, true);
+        this.sound.speakRadio('Nice grab Lead! Supply pod online, weapons overcharged!');
+        this.scene.remove(pod.mesh);
+        this.supplyPods.splice(i, 1);
+      } else if (pod.life <= 0) {
+        this.scene.remove(pod.mesh);
+        this.supplyPods.splice(i, 1);
+      }
+    }
 
     for (let i = this.hitIndicators.length - 1; i >= 0; i--) {
       this.hitIndicators[i].life -= dt;
@@ -1137,12 +1307,13 @@ export class GameEngine {
     }
 
     const activeIncoming = this.missiles.some((m) => !m.fromPlayer && !m.flaredOff && !m.targetCarrier);
-    if (this.enemies.length === 0) {
+    if (!this.practiceMode && this.enemies.length === 0) {
       this.waveTransitionTimer += dt;
       if (this.waveTransitionTimer === dt) {
         const waveBonus = Math.round(500 * this.wave * diff.rewardMult);
         this.awardCredits(waveBonus);
         this.showBanner(`WAVE ${this.wave} CLEARED // +${waveBonus} CR`, 3.0, true);
+        this.sound.speakRadio(`Area clear, nice flying Lead! Wave ${this.wave} complete.`);
         this.rearmAllOrdnance(45);
       }
       if (this.waveTransitionTimer > 3.2) {
@@ -1154,26 +1325,41 @@ export class GameEngine {
       }
     }
 
+    if (activeIncoming && this.elapsed - this.lastIncomingVoice > 12) {
+      this.lastIncomingVoice = this.elapsed;
+      this.sound.speakRadio('Heads up Lead, Fox-2 missile inbound! Drop flares or pull a Cobra!');
+    }
+    if (this.playerHp < this.effMaxHp * 0.3 && this.elapsed - this.lastLowHpVoice > 18) {
+      this.lastLowHpVoice = this.elapsed;
+      this.sound.speakRadio('You are trailing heavy smoke Lead — hit the tanker halo or trap on Nimitz!');
+    }
+
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
     const rightVec = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerQuat);
     const pitchDeg = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)));
     const rollDeg = THREE.MathUtils.radToDeg(Math.atan2(rightVec.y, Math.hypot(rightVec.x, rightVec.z)));
     const headingDeg = ((THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) % 360) + 360) % 360;
 
-    const afterburner = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.catapultTimer > 0;
+    const afterburner =
+      this.afterburnerLocked || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.catapultTimer > 0;
     const throttleFrac = THREE.MathUtils.clamp(
       (this.playerSpeed - this.effMinSpeed) / (this.effAfterburner - this.effMinSpeed),
       0,
       1
     );
+    const incomingCount = this.missiles.filter((m) => !m.fromPlayer && !m.flaredOff && !m.targetCarrier).length;
     this.cockpitRig.update(this.cameraMode === 'cockpit', activeIncoming, this.elapsed, {
       speedKts: this.playerSpeed * 3.4,
       altitudeFt: Math.max(0, this.playerPos.y * 12),
       throttle: throttleFrac,
       afterburner,
+      afterburnerLocked: this.afterburnerLocked,
       hpFrac: this.playerHp / this.effMaxHp,
       pitchDeg,
       rollDeg,
+      gForce: Math.max(1.0, 1.0 + this.gLoad * 6.5),
+      ecmActive: this.ecmTimer > 0,
+      incomingCount,
       weaponLabel: this.activeWeapon.toUpperCase(),
       lockReady: this.lockProgress >= 1
     });
@@ -1185,6 +1371,7 @@ export class GameEngine {
         speed: this.playerSpeed,
         maxSpeed: this.effAfterburner,
         afterburner,
+        afterburnerLocked: this.afterburnerLocked,
         altitude: this.playerPos.y,
         pitchDeg,
         rollDeg,
@@ -1194,9 +1381,14 @@ export class GameEngine {
         carrierPos: this.carrierPos,
         carrierHp: this.carrierHp,
         carrierMaxHp: this.carrierMaxHp,
+        tankerPos: this.tankerPos,
+        supplyPodPositions: this.supplyPods.map((p) => p.pos),
         enemies: this.enemies,
         torpedoes: this.torpedoes,
         wingmanPos: this.wingman ? this.wingman.position : null,
+        wingmanThought: this.wingmanThought,
+        ecmActive: this.ecmTimer > 0,
+        overdriveActive: this.overdriveTimer > 0,
         lockedTargetId: this.lockedTargetId,
         multiLockIds: this.multiLockIds,
         lockProgress: this.lockProgress,
@@ -1352,12 +1544,17 @@ export class GameEngine {
       pitchInput = -Math.sign(my) * Math.pow(Math.abs(my), 1.1) * sens * pitchSign;
     }
 
-    let afterburner = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp?.buttons[6]?.pressed);
+    let afterburner =
+      this.afterburnerLocked ||
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      Boolean(gp?.buttons[6]?.pressed);
     const airbrake = this.keys.has('ControlLeft') || this.keys.has('KeyC');
 
     if (afterburner && !this.wasAfterburner && this.catapultTimer <= 0) {
       this.sonicCone.trigger();
       this.sonicFlash = 1.0;
+      this.sound.playAfterburnerEngage();
       this.sound.playSonicBoom();
     }
     this.wasAfterburner = afterburner;
@@ -1519,8 +1716,13 @@ export class GameEngine {
     }
 
     const waveH = this.env.sampleWaveHeight(this.playerPos.x, this.playerPos.z, this.elapsed);
-    if (this.playerPos.y < waveH + 14 && this.catapultTimer <= 0 && Math.random() < 0.35) {
-      this.particles.spawnSplash(new THREE.Vector3(this.playerPos.x, waveH, this.playerPos.z), 0.55);
+    if (this.playerPos.y < waveH + 22 && this.catapultTimer <= 0) {
+      if (Math.random() < 0.65) {
+        this.particles.spawnSprayWake(new THREE.Vector3(this.playerPos.x, waveH + 1.0, this.playerPos.z), forward);
+      }
+      if (this.playerPos.y < waveH + 14 && Math.random() < 0.35) {
+        this.particles.spawnSplash(new THREE.Vector3(this.playerPos.x, waveH, this.playerPos.z), 0.55);
+      }
     }
     if (this.playerPos.y < waveH + 6.5) {
       this.playerPos.y = waveH + 6.5;
@@ -1561,7 +1763,7 @@ export class GameEngine {
     );
     this.sound.updateEngine(true, throttleNorm, afterburner);
     if (this.playerFlameRig) {
-      this.playerFlameRig.update(this.elapsed, throttleNorm, afterburner);
+      this.playerFlameRig.update(this.elapsed, throttleNorm, afterburner, this.overdriveTimer > 0 || this.afterburnerLocked);
     }
   }
 
@@ -1574,7 +1776,13 @@ export class GameEngine {
       cover: 'VIPER-2: BREAKING TO COVER YOUR SIX!',
       carrier: 'VIPER-2: ESCORTING CVN-68 NIMITZ!'
     };
+    const voice: Record<WingmanOrder, string> = {
+      attack: 'Copy Lead, breaking to hunt priority targets!',
+      cover: 'Roger, sliding onto your six to clear your tail.',
+      carrier: 'Switching orbit to guard the Nimitz flight deck.'
+    };
     this.showBanner(msg[next], 2.0, true);
+    this.sound.speakRadio(voice[next], true);
     this.emitHudState();
   }
 
@@ -1584,27 +1792,37 @@ export class GameEngine {
     w.fireCooldown -= dt;
     w.missileCooldown -= dt;
     w.trailTimer += dt;
-    w.flameRig.update(this.elapsed + 3.1, 0.78, false);
+    this.wingmanThinkTimer -= dt;
+    w.flameRig.update(this.elapsed + 3.1, 0.82, this.enemies.length > 0);
+
+    // Autonomous contextual reasoning: decides threat priority & reports thoughts
+    const banditChasingPlayer = this.enemies.find(
+      (e) => (e.kind === 'su30' || e.kind === 'su57') && e.position.distanceTo(this.playerPos) < 420
+    );
+    const bomberThreat = this.enemies.find((e) => (e.kind === 'b2' || e.kind === 'cruiser') && e.position.distanceTo(this.carrierPos) < 1200);
+    const boss = this.enemies.find((e) => e.isBoss);
 
     let target: EnemyEntity | null = null;
     if (this.wingmanOrder === 'cover') {
-      // Prioritize bandits closest to the player
-      target =
-        [...this.enemies]
-          .filter((e) => e.kind === 'su30' || e.kind === 'su57')
-          .sort((a, b) => a.position.distanceTo(this.playerPos) - b.position.distanceTo(this.playerPos))[0] ?? null;
+      target = banditChasingPlayer ?? [...this.enemies].sort((a, b) => a.position.distanceTo(this.playerPos) - b.position.distanceTo(this.playerPos))[0] ?? null;
+      this.wingmanThought = target ? `CLEARING SIX (${target.label})` : 'WATCHING YOUR TAIL';
     } else if (this.wingmanOrder === 'carrier') {
-      // Defend USS Nimitz against bombers, subs & closest threats
-      target =
-        [...this.enemies]
-          .sort((a, b) => a.position.distanceTo(this.carrierPos) - b.position.distanceTo(this.carrierPos))[0] ?? null;
+      target = bomberThreat ?? [...this.enemies].sort((a, b) => a.position.distanceTo(this.carrierPos) - b.position.distanceTo(this.carrierPos))[0] ?? null;
+      this.wingmanThought = target ? `GUARDING CVN-68 (${target.label})` : 'CARRIER PATROL';
     } else {
+      // Autonomous smart priority: protect player if flanked close, else attack locked/boss/bomber
+      if (banditChasingPlayer && this.wingmanThinkTimer <= 0) {
+        this.wingmanThinkTimer = 8;
+        this.sound.speakRadio('Bandit closing on your six Lead — engaging them now!');
+      }
       target =
         this.enemies.find((e) => e.id === this.lockedTargetId) ??
-        this.enemies.find((e) => e.isBoss) ??
-        this.enemies.find((e) => !e.isNaval) ??
+        banditChasingPlayer ??
+        boss ??
+        bomberThreat ??
         this.enemies[0] ??
         null;
+      this.wingmanThought = target ? `HUNTING ${target.label}` : this.practiceMode ? 'WING FORMATION' : 'SECTOR CLEAR';
     }
 
     const patrolPos =
@@ -1677,7 +1895,8 @@ export class GameEngine {
 
   private updatePlayerWeapons(dt: number): void {
     const spec = AIRCRAFT_SPECS[this.selectedJet];
-    const cdMult = DIFFICULTIES[this.save.difficulty].playerCooldownMult;
+    const ovMult = this.overdriveTimer > 0 ? 0.55 : 1.0;
+    const cdMult = DIFFICULTIES[this.save.difficulty].playerCooldownMult * ovMult;
     if (this.cannonCooldown > 0) this.cannonCooldown -= dt;
     if (this.secondaryCooldown > 0) this.secondaryCooldown -= dt;
     if (this.flareCooldown > 0) this.flareCooldown -= dt;
@@ -2125,7 +2344,36 @@ export class GameEngine {
         flame.update(this.elapsed + e.id, 0.85, Boolean(e.isBoss) || diff.id === 'hard' || diff.id === 'cranked11');
       }
 
-      if (e.kind === 'sam_site') {
+      if (e.kind === 'cruiser') {
+        // Armored Guided-Missile Cruiser circling outer carrier perimeter
+        e.patrolAngle += dt * 0.024;
+        const targetPt = new THREE.Vector3(
+          this.carrierPos.x + Math.cos(e.patrolAngle) * 860,
+          0,
+          this.carrierPos.z + Math.sin(e.patrolAngle) * 860
+        );
+        const desiredDir = targetPt.sub(e.position).normalize();
+        const targetQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), desiredDir);
+        e.quaternion.slerp(targetQ, dt * 0.6);
+        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(e.quaternion);
+        e.velocity.copy(fwd).multiplyScalar(e.speed);
+        e.position.addScaledVector(e.velocity, dt);
+        const buoy = this.env.sampleHullBuoyancy(e.position.x, e.position.z, fwd.x, fwd.z, 65, 10, this.elapsed);
+        e.position.y = THREE.MathUtils.lerp(e.position.y, buoy.y - 1.2, 1 - Math.exp(-dt * 4));
+        const rockQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(buoy.pitch * 0.7, 0, -buoy.roll * 0.7, 'YXZ'));
+        e.mesh.position.copy(e.position);
+        e.mesh.quaternion.copy(e.quaternion).multiply(rockQ);
+
+        if (e.fireCooldown <= 0 && e.position.distanceTo(this.playerPos) < 1200) {
+          e.fireCooldown = 1.15 / diff.enemyFireRateMult;
+          this.fireEnemyCannon(e);
+        }
+        if (e.missileCooldown <= 0) {
+          e.missileCooldown = 13 / diff.enemyFireRateMult;
+          this.fireEnemyMissile(e, Math.random() < 0.55);
+        }
+        continue;
+      } else if (e.kind === 'sam_site') {
         // Stationary island SAM radar turret firing surface-to-air missiles & AA tracers
         const toPlayer = this.playerPos.clone().sub(e.position);
         const dist = toPlayer.length();
@@ -2241,11 +2489,12 @@ export class GameEngine {
         }
 
         const angToPlayer = fwd.angleTo(toPlayer.normalize());
-        if (dist < 760 && angToPlayer < 0.28 && e.fireCooldown <= 0) {
+        const ecmPenalty = this.ecmTimer > 0 ? 0.35 : 1.0;
+        if (dist < 760 * ecmPenalty && angToPlayer < 0.28 && e.fireCooldown <= 0) {
           e.fireCooldown = (e.kind === 'su57' ? 0.42 : 0.58) / diff.enemyFireRateMult;
           this.fireEnemyCannon(e);
         }
-        if (dist < 1200 && dist > 380 && angToPlayer < 0.45 && e.missileCooldown <= 0) {
+        if (dist < 1200 && dist > 380 && angToPlayer < 0.45 && e.missileCooldown <= 0 && this.ecmTimer <= 0) {
           e.missileCooldown = (e.kind === 'su57' ? 14 : 18) / diff.enemyFireRateMult;
           this.fireEnemyMissile(e, false);
         }
@@ -2645,6 +2894,7 @@ export class GameEngine {
     this.sonicCone.trigger();
     this.sound.playSonicBoom();
     this.showBanner('COBRA // IMMELMANN 180° REVERSAL', 1.5, true);
+    this.sound.speakRadio('Slick Cobra turn, Lead! Right behind you!');
   }
 
   private assignWaveContract(waveNum: number): void {
@@ -2699,6 +2949,16 @@ export class GameEngine {
         this.slowMoTimer = 0.65;
         this.screenShake = Math.max(this.screenShake, 0.6);
         this.unlockMedal('BOSS SLAYER');
+        this.sound.speakRadio('Apex Boss going down! Direct kill confirmed!', true);
+      } else if (e.kind === 'b2' || e.kind === 'cruiser') {
+        const podPos = e.position.clone().setY(Math.max(120, e.position.y + 40));
+        const podMesh = createSupplyPodMesh();
+        podMesh.position.copy(podPos);
+        this.scene.add(podMesh);
+        this.supplyPods.push({ mesh: podMesh, pos: podPos, life: 45 });
+        this.sound.speakRadio('Supply chute deployed! Fly through that emerald flare for overdrive!');
+      } else if (source === 'cannon' && Math.random() < 0.35) {
+        this.sound.speakRadio('Splash one bandit! Good guns Lead!');
       }
       if (e.isNaval) {
         this.particles.spawnSplash(e.position, 2.8);
@@ -2945,12 +3205,19 @@ export class GameEngine {
       difficulty: this.save.difficulty,
       muted: this.sound.muted,
       musicEnabled: this.save.musicEnabled,
+      voiceRadio: this.save.voiceRadio,
       invertPitch: this.save.invertPitch,
       mouseSteer: this.save.mouseSteer,
       sensitivity: this.save.sensitivity,
       gearDeployed: this.gearDeployed,
       weather: this.save.weather,
       wingmanOrder: this.wingmanOrder,
+      wingmanThought: this.wingmanThought,
+      afterburnerLocked: this.afterburnerLocked,
+      ecmActive: this.ecmTimer > 0,
+      ecmCooldown: this.ecmCooldown,
+      overdriveTimer: this.overdriveTimer,
+      practiceMode: this.practiceMode,
       cobraReady: this.cobraCooldown <= 0 && this.cobraTimer <= 0,
       quickStartVisible: this.quickStartTimer > 0,
       bannerMsg: this.bannerMsg
@@ -2996,6 +3263,8 @@ export class GameEngine {
       else if (e.code === 'KeyO') this.cycleWeather();
       else if (e.code === 'KeyK') this.triggerCobraFlip();
       else if (e.code === 'KeyZ') this.cycleWingmanOrder();
+      else if (e.code === 'KeyU') this.toggleAfterburnerLock();
+      else if (e.code === 'KeyJ') this.triggerEcmStealth();
       else if (e.code === 'KeyI') this.toggleInvertPitch();
       else if (e.code === 'KeyT') this.toggleMouseSteer();
       else if (e.code === 'Tab') {

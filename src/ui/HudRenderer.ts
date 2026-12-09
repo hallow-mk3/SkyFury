@@ -16,6 +16,7 @@ export interface HudFrameData {
   speed: number;
   maxSpeed: number;
   afterburner: boolean;
+  afterburnerLocked: boolean;
   altitude: number;
   pitchDeg: number;
   rollDeg: number;
@@ -25,9 +26,14 @@ export interface HudFrameData {
   carrierPos: THREE.Vector3;
   carrierHp: number;
   carrierMaxHp: number;
+  tankerPos: THREE.Vector3;
+  supplyPodPositions: THREE.Vector3[];
   enemies: EnemyEntity[];
   torpedoes: Torpedo[];
   wingmanPos: THREE.Vector3 | null;
+  wingmanThought: string;
+  ecmActive: boolean;
+  overdriveActive: boolean;
   lockedTargetId: number | null;
   multiLockIds: number[];
   lockProgress: number; // 0..1
@@ -207,7 +213,16 @@ export class HudRenderer {
     ctx.fillText(`${speedKnots}`, spdX - 8, cy + 5);
     ctx.font = '600 10px "JetBrains Mono", monospace';
     ctx.fillStyle = hudDim;
-    ctx.fillText(data.afterburner ? 'A/B KTS' : 'SPD KTS', spdX - 8, cy + 28);
+    ctx.fillText(
+      data.afterburnerLocked ? 'A/B LOCK' : data.afterburner ? 'A/B KTS' : 'SPD KTS',
+      spdX - 8,
+      cy + 28
+    );
+
+    // G-Force indicator badge below Speed box
+    const gNum = Math.max(1.0, 1.0 + data.gLoad * 6.5);
+    ctx.fillStyle = gNum > 7.0 ? alertRed : gNum > 4.2 ? warnAmber : hudGreen;
+    ctx.fillText(`${gNum.toFixed(1)}G`, spdX - 8, cy + 44);
 
     // Right: Altitude Box
     const altX = cx + 235;
@@ -247,6 +262,35 @@ export class HudRenderer {
       }
     });
 
+    // Sky Tanker Refuel Ring & Parachute Supply Pod Markers
+    this.projectPoint(data.tankerPos, data.camera, w, h, (sx, sy, inFront, dist) => {
+      if (!inFront || sx < 20 || sx > w - 20 || sy < 20 || sy > h - 20) return;
+      ctx.strokeStyle = '#10b981';
+      ctx.fillStyle = '#10b981';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = '600 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`SKY TANKER ${(dist / 1000).toFixed(1)}km`, sx, sy - 15);
+    });
+
+    for (const podPos of data.supplyPodPositions) {
+      this.projectPoint(podPos, data.camera, w, h, (sx, sy, inFront, dist) => {
+        if (!inFront) return;
+        ctx.strokeStyle = '#34d399';
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 8); ctx.lineTo(sx + 8, sy); ctx.lineTo(sx, sy + 8); ctx.lineTo(sx - 8, sy);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.font = '700 9.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`SUPPLY ${Math.round(dist)}m`, sx, sy - 12);
+      });
+    }
+
     if (data.wingmanPos) {
       this.projectPoint(data.wingmanPos, data.camera, w, h, (sx, sy, inFront) => {
         if (!inFront || sx < 30 || sx > w - 30 || sy < 30 || sy > h - 30) return;
@@ -261,7 +305,7 @@ export class HudRenderer {
         ctx.stroke();
         ctx.font = '600 9.5px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('VIPER-2', sx, sy - 14);
+        ctx.fillText(`VIPER-2`, sx, sy - 14);
       });
     }
 
@@ -314,9 +358,11 @@ export class HudRenderer {
               ? '#fb923c'
               : enemy.kind === 'sam_site'
                 ? '#fbbf24'
-                : enemy.kind === 'submarine'
-                  ? '#38bdf8'
-                  : hudGreen;
+                : enemy.kind === 'cruiser'
+                  ? '#f43f5e'
+                  : enemy.kind === 'submarine'
+                    ? '#38bdf8'
+                    : hudGreen;
 
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
@@ -568,8 +614,29 @@ export class HudRenderer {
       ctx.stroke();
     }
 
-    // 11. Active Bonus Contract + Tactical Kill Feed (under Top-Left carrier rail)
+    if (data.ecmActive) {
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#d8b4fe';
+      ctx.font = '800 12px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ECM STEALTH CLOAK ACTIVE — RADARS SCRAMBLED', cx, 58);
+    }
+    if (data.overdriveActive) {
+      ctx.fillStyle = '#34d399';
+      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('OVERDRIVE ACTIVE // FAST RELOAD', cx, 74);
+    }
+
+    // 11. Active Bonus Contract + VIPER-2 Cognitive Feed + Tactical Kill Feed
     let leftY = 82;
+    ctx.textAlign = 'left';
+    ctx.font = '700 9.5px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#5bc0eb';
+    ctx.fillText(`VIPER-2: ${data.wingmanThought}`, 20, leftY + 9);
+    leftY += 16;
     if (data.contract) {
       const c = data.contract;
       ctx.fillStyle = 'rgba(8, 12, 17, 0.58)';

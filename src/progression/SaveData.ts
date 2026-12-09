@@ -1,4 +1,4 @@
-import type { DifficultyId, LeaderboardEntry, PlayableJetId, UpgradeLevels, WeatherMode } from '../types';
+import type { DifficultyId, FlamePreset, LeaderboardEntry, LiveryPreset, PlayableJetId, UpgradeLevels, WeatherMode } from '../types';
 
 export interface PlayerSaveData {
   credits: number;
@@ -9,6 +9,9 @@ export interface PlayerSaveData {
   invertPitch: boolean;
   mouseSteer: boolean;
   musicEnabled: boolean;
+  voiceRadio: boolean;
+  livery: LiveryPreset;
+  flamePreset: FlamePreset;
   weather: WeatherMode;
   difficulty: DifficultyId;
   bestScore: number;
@@ -35,6 +38,9 @@ const DEFAULT_SAVE: PlayerSaveData = {
   invertPitch: false,
   mouseSteer: true,
   musicEnabled: true,
+  voiceRadio: true,
+  livery: 'default',
+  flamePreset: 'default',
   weather: 'storm',
   difficulty: 'easy',
   bestScore: 0,
@@ -90,6 +96,9 @@ export function loadSaveData(): PlayerSaveData {
       invertPitch: typeof parsed.invertPitch === 'boolean' ? parsed.invertPitch : DEFAULT_SAVE.invertPitch,
       mouseSteer: typeof parsed.mouseSteer === 'boolean' ? parsed.mouseSteer : DEFAULT_SAVE.mouseSteer,
       musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : DEFAULT_SAVE.musicEnabled,
+      voiceRadio: typeof parsed.voiceRadio === 'boolean' ? parsed.voiceRadio : DEFAULT_SAVE.voiceRadio,
+      livery: parsed.livery ?? DEFAULT_SAVE.livery,
+      flamePreset: parsed.flamePreset ?? DEFAULT_SAVE.flamePreset,
       weather: parsed.weather ?? DEFAULT_SAVE.weather,
       difficulty: parsed.difficulty ?? DEFAULT_SAVE.difficulty,
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,

@@ -242,3 +242,91 @@ export function createWakeMesh(width: number, length: number): THREE.Mesh {
   mesh.position.set(0, 0.9, length * 0.55);
   return mesh;
 }
+
+export function createCruiserMesh(): THREE.Group {
+  const g = new THREE.Group();
+
+  // Armored guided-missile cruiser hull
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(20, 9.5, 138), hullMat);
+  hull.position.y = 2.5;
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  g.add(hull);
+
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(14, 34, 4), hullMat);
+  bow.rotation.x = -Math.PI / 2;
+  bow.rotation.z = Math.PI / 4;
+  bow.scale.set(1.0, 1.0, 0.55);
+  bow.position.set(0, 2.8, -82);
+  g.add(bow);
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(18.5, 0.7, 132), deckMat);
+  deck.position.set(0, 7.4, 0);
+  g.add(deck);
+
+  // Command citadel + phased-array mast
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(13, 12, 34), superMat);
+  bridge.position.set(0, 13.5, -14);
+  bridge.castShadow = true;
+  g.add(bridge);
+
+  const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.6, 15, 6), superMat);
+  radarMast.position.set(0, 25, -16);
+  g.add(radarMast);
+
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 8), glowMat);
+  beacon.position.set(0, 33, -16);
+  g.add(beacon);
+
+  // Forward & Aft naval gun turrets + VLS missile cells
+  for (const tz of [-46, 44]) {
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(6, 3.8, 7), superMat);
+    turret.position.set(0, 9.5, tz);
+    g.add(turret);
+  }
+  const vls = new THREE.Mesh(new THREE.BoxGeometry(9, 1.8, 16), deckMat);
+  vls.position.set(0, 8.2, 16);
+  g.add(vls);
+
+  return g;
+}
+
+export function createTankerRingMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const outer = new THREE.Mesh(
+    new THREE.TorusGeometry(42, 1.1, 10, 48),
+    new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending })
+  );
+  g.add(outer);
+  const inner = new THREE.Mesh(
+    new THREE.TorusGeometry(30, 0.65, 8, 40),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending })
+  );
+  g.add(inner);
+  return g;
+}
+
+export function createSupplyPodMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const crate = new THREE.Mesh(
+    new THREE.BoxGeometry(5.5, 5.5, 5.5),
+    new THREE.MeshStandardMaterial({ color: 0x10b981, metalness: 0.35, roughness: 0.45 })
+  );
+  g.add(crate);
+
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(4.2, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending })
+  );
+  g.add(core);
+
+  const chute = new THREE.Mesh(
+    new THREE.SphereGeometry(9.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide, roughness: 0.85 })
+  );
+  chute.position.y = 14;
+  g.add(chute);
+
+  return g;
+}

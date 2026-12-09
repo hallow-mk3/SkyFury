@@ -757,3 +757,39 @@ input[type='range'] {
   gap: 5px;
   margin-bottom: 10px;
 }
+
+.custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--muted);
+  margin: 6px 0 8px;
+}
+.swatch-strip { display: flex; gap: 4px; }
+.swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+}
+.swatch.active {
+  border: 2px solid #ffffff;
+  transform: scale(1.15);
+}
+
+.launch-stack { display: flex; flex-direction: column; gap: 4px; }
+.practice-cta {
+  background: rgba(12, 18, 26, 0.85);
+  border: 1px solid var(--line-hi);
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 5px 8px;
+  cursor: pointer;
+  letter-spacing: 1px;
+}
+.practice-cta:hover { border-color: var(--cyan); }
