@@ -2,7 +2,7 @@
 node_modules/
 dist/
 release/
-assets/
+/assets/
 
 # Logs & OS files
 *.log
