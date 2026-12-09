@@ -292,21 +292,6 @@ export function createCruiserMesh(): THREE.Group {
   return g;
 }
 
-export function createTankerRingMesh(): THREE.Group {
-  const g = new THREE.Group();
-  const outer = new THREE.Mesh(
-    new THREE.TorusGeometry(42, 1.1, 10, 48),
-    new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending })
-  );
-  g.add(outer);
-  const inner = new THREE.Mesh(
-    new THREE.TorusGeometry(30, 0.65, 8, 40),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending })
-  );
-  g.add(inner);
-  return g;
-}
-
 export function createSupplyPodMesh(): THREE.Group {
   const g = new THREE.Group();
   const crate = new THREE.Mesh(

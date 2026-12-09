@@ -12,8 +12,39 @@ export class SoundEngine {
   public musicEnabled = true;
   public voiceEnabled = true;
   private lastSpeechAt = 0;
+  private selectedVoice: SpeechSynthesisVoice | null = null;
   private nextBeatTime = 0;
   private beatStep = 0;
+
+  constructor() {
+    this.pickBestVoice();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', () => this.pickBestVoice());
+    }
+  }
+
+  private pickBestVoice(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices.length) return;
+    const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    const pool = enVoices.length ? enVoices : voices;
+    const preferred = [
+      /ryan|libby|sonia|guy|andrew|christopher|steffan|brian|eric/i,
+      /natural/i,
+      /google uk english male/i,
+      /google us english/i,
+      /daniel|oliver|george/i
+    ];
+    for (const pat of preferred) {
+      const match = pool.find((v) => pat.test(v.name));
+      if (match) {
+        this.selectedVoice = match;
+        return;
+      }
+    }
+    this.selectedVoice = pool[0] ?? null;
+  }
 
   public setMusicEnabled(enabled: boolean): void {
     this.musicEnabled = enabled;
@@ -30,15 +61,17 @@ export class SoundEngine {
     if (this.muted || !this.voiceEnabled) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const now = performance.now();
-    if (!urgent && now - this.lastSpeechAt < 4500) return;
-    if (urgent && now - this.lastSpeechAt < 1800) return;
+    if (!urgent && now - this.lastSpeechAt < 18000) return;
+    if (urgent && now - this.lastSpeechAt < 6000) return;
     this.lastSpeechAt = now;
+    if (!this.selectedVoice) this.pickBestVoice();
     this.playRadioChirp();
     try {
       if (urgent) window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1.14;
-      u.pitch = 0.92;
+      if (this.selectedVoice) u.voice = this.selectedVoice;
+      u.rate = 1.08;
+      u.pitch = 1.02;
       u.volume = 0.72;
       window.speechSynthesis.speak(u);
     } catch {

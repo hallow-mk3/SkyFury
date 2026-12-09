@@ -40,7 +40,6 @@ import {
   createRocketMesh,
   createSamBatteryMesh,
   createSupplyPodMesh,
-  createTankerRingMesh,
   createTorpedoMesh,
   createWakeMesh
 } from '../assets/OrdnanceBuilder';
@@ -275,8 +274,6 @@ export class GameEngine {
   private floatingHits: FloatingDamage[] = [];
   private killFeed: KillFeedItem[] = [];
   private supplyPods: { mesh: THREE.Group; pos: THREE.Vector3; life: number }[] = [];
-  private tankerRingMesh: THREE.Group | null = null;
-  private tankerPos = new THREE.Vector3(0, 480, -680);
   private contract: ContractState | null = null;
   private sessionMedals: string[] = [];
 
@@ -470,11 +467,6 @@ export class GameEngine {
 
     this.sound.setMusicEnabled(this.save.musicEnabled);
     this.sound.setVoiceEnabled(this.save.voiceRadio);
-
-    if (this.tankerRingMesh) this.scene.remove(this.tankerRingMesh);
-    this.tankerRingMesh = createTankerRingMesh();
-    this.tankerRingMesh.position.copy(this.tankerPos);
-    this.scene.add(this.tankerRingMesh);
   }
 
   public setWeather(mode: WeatherMode): void {
@@ -550,7 +542,6 @@ export class GameEngine {
       this.sonicFlash = 1.0;
       this.sound.playAfterburnerEngage();
       this.showBanner('AFTERBURNER MODE: ENGAGED [U]', 1.6);
-      this.sound.speakRadio('Viper-2 copies, full afterburner locked in.');
     } else {
       this.showBanner('AFTERBURNER MODE: CRUISE', 1.2);
     }
@@ -568,7 +559,7 @@ export class GameEngine {
       }
     }
     this.showBanner('ECM STEALTH JAMMER // RADAR SCRAMBLED', 2.0, true);
-    this.sound.speakRadio('ECM active — breaking bandit radar locks!');
+    this.sound.speakRadio('ECM popped, enemy radars are cooked!');
   }
 
   public unlockOrSelectJet(jetId: PlayableJetId): boolean {
@@ -756,11 +747,11 @@ export class GameEngine {
     this.mode = 'playing';
     if (practice) {
       this.showBanner('FREE-FLIGHT TRAINING // AEROBATICS & CARRIER TRAPS', 3.4, true);
-      this.sound.speakRadio('Clear skies, Lead. Practice loops, Cobra flips, and carrier traps anytime.');
+      this.sound.speakRadio('Clear skies bro, practice loops and Cobra flips all day.');
     } else {
       this.spawnWave(1);
       this.showBanner(`WAVE 1 // ${diff.label} // VIPER-2 ESCORTING`, 3.2, true);
-      this.sound.speakRadio('Viper-2 airborne and on your wing, Lead. Radar contacts ahead!');
+      this.sound.speakRadio('Aight bet, Viper-2 wheels up. Radar contacts ahead Lead!');
     }
     this.emitHudState();
   }
@@ -1000,11 +991,11 @@ export class GameEngine {
       const side = waveNum % 4 === 0 ? -1 : 1;
       this.createEnemy('cruiser', new THREE.Vector3(this.carrierPos.x + side * 620, 0, this.carrierPos.z - 880));
       this.sound.playBossSiren();
-      this.sound.speakRadio('Hostile guided-missile cruiser entered sector — load JDAMs or rockets!', true);
+      this.sound.speakRadio('Yo big boy Cruiser spotted — drop JDAMs on that deck!', true);
     }
     if (isBossWave) {
       this.sound.playBossSiren();
-      this.sound.speakRadio('Apex Aggressor squadron inbound! Watch those twin glowing turbines!', true);
+      this.sound.speakRadio('No way, Apex Boss just pulled up — hit their glowing turbines!', true);
     }
 
     this.assignWaveContract(waveNum);
@@ -1219,25 +1210,6 @@ export class GameEngine {
     if (this.ecmCooldown > 0) this.ecmCooldown = Math.max(0, this.ecmCooldown - dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
 
-    // Sky Tanker Refuel / Repair Orbit Ring
-    if (this.tankerRingMesh) {
-      this.tankerPos.set(
-        this.carrierPos.x + Math.cos(this.elapsed * 0.14) * 520,
-        480,
-        this.carrierPos.z + Math.sin(this.elapsed * 0.14) * 520
-      );
-      this.tankerRingMesh.position.copy(this.tankerPos);
-      this.tankerRingMesh.lookAt(
-        this.carrierPos.x + Math.cos(this.elapsed * 0.14 + 0.2) * 520,
-        480,
-        this.carrierPos.z + Math.sin(this.elapsed * 0.14 + 0.2) * 520
-      );
-      if (this.playerPos.distanceTo(this.tankerPos) < 58) {
-        this.rearmAllOrdnance(35 * dt);
-        this.rearming = true;
-      }
-    }
-
     // Descending Parachute Supply Pods
     for (let i = this.supplyPods.length - 1; i >= 0; i--) {
       const pod = this.supplyPods[i];
@@ -1253,7 +1225,7 @@ export class GameEngine {
         this.overdriveTimer = 10.0;
         this.sound.playRadioChirp();
         this.showBanner('SUPPLY POD CAPTURED // +55 HP & 10S WEAPON OVERDRIVE!', 2.6, true);
-        this.sound.speakRadio('Nice grab Lead! Supply pod online, weapons overcharged!');
+        this.sound.speakRadio('Clutch grab Lead, weapons overcharged!');
         this.scene.remove(pod.mesh);
         this.supplyPods.splice(i, 1);
       } else if (pod.life <= 0) {
@@ -1313,7 +1285,7 @@ export class GameEngine {
         const waveBonus = Math.round(500 * this.wave * diff.rewardMult);
         this.awardCredits(waveBonus);
         this.showBanner(`WAVE ${this.wave} CLEARED // +${waveBonus} CR`, 3.0, true);
-        this.sound.speakRadio(`Area clear, nice flying Lead! Wave ${this.wave} complete.`);
+        this.sound.speakRadio(`Clean sweep, no cap. Wave ${this.wave} cleared.`);
         this.rearmAllOrdnance(45);
       }
       if (this.waveTransitionTimer > 3.2) {
@@ -1325,13 +1297,13 @@ export class GameEngine {
       }
     }
 
-    if (activeIncoming && this.elapsed - this.lastIncomingVoice > 12) {
+    if (activeIncoming && this.elapsed - this.lastIncomingVoice > 26) {
       this.lastIncomingVoice = this.elapsed;
-      this.sound.speakRadio('Heads up Lead, Fox-2 missile inbound! Drop flares or pull a Cobra!');
+      this.sound.speakRadio('Yo watch out, Fox-2 on your six — pop flares!');
     }
-    if (this.playerHp < this.effMaxHp * 0.3 && this.elapsed - this.lastLowHpVoice > 18) {
+    if (this.playerHp < this.effMaxHp * 0.3 && this.elapsed - this.lastLowHpVoice > 32) {
       this.lastLowHpVoice = this.elapsed;
-      this.sound.speakRadio('You are trailing heavy smoke Lead — hit the tanker halo or trap on Nimitz!');
+      this.sound.speakRadio('Bro you are one-shot! Fly low over Nimitz to rearm!');
     }
 
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
@@ -1381,7 +1353,6 @@ export class GameEngine {
         carrierPos: this.carrierPos,
         carrierHp: this.carrierHp,
         carrierMaxHp: this.carrierMaxHp,
-        tankerPos: this.tankerPos,
         supplyPodPositions: this.supplyPods.map((p) => p.pos),
         enemies: this.enemies,
         torpedoes: this.torpedoes,
@@ -1533,16 +1504,18 @@ export class GameEngine {
       !keyboardActive &&
       this.save.mouseSteer &&
       this.catapultTimer <= 0 &&
-      performance.now() - this.lastMouseMoveTime < 2200
+      performance.now() - this.lastMouseMoveTime < 1600
     ) {
       mouseUsed = true;
-      const dead = 0.05;
+      const dead = 0.085;
       const mx = Math.abs(this.mouseNormX) > dead ? Math.sign(this.mouseNormX) * (Math.abs(this.mouseNormX) - dead) / (1 - dead) : 0;
       const my = Math.abs(this.mouseNormY) > dead ? Math.sign(this.mouseNormY) * (Math.abs(this.mouseNormY) - dead) / (1 - dead) : 0;
 
       turnInput = -Math.sign(mx) * Math.pow(Math.abs(mx), 1.1) * sens;
       pitchInput = -Math.sign(my) * Math.pow(Math.abs(my), 1.1) * sens * pitchSign;
     }
+
+    const activeControl = keyboardActive || (mouseUsed && (Math.abs(turnInput) > 0.015 || Math.abs(pitchInput) > 0.015));
 
     let afterburner =
       this.afterburnerLocked ||
@@ -1624,11 +1597,14 @@ export class GameEngine {
         }
       }
 
-      const damp = 1 - Math.exp(-dt * 9.0);
-      this.smoothYawRate = THREE.MathUtils.lerp(this.smoothYawRate, desiredYawRate, damp);
-      this.smoothPitchRate = THREE.MathUtils.lerp(this.smoothPitchRate, desiredPitchRate, damp);
+      const damp = 1 - Math.exp(-dt * 11.0);
+      const stopDamp = 1 - Math.exp(-dt * 20.0);
+      this.smoothYawRate = THREE.MathUtils.lerp(this.smoothYawRate, desiredYawRate, Math.abs(desiredYawRate) < 0.01 ? stopDamp : damp);
+      this.smoothPitchRate = THREE.MathUtils.lerp(this.smoothPitchRate, desiredPitchRate, Math.abs(desiredPitchRate) < 0.01 ? stopDamp : damp);
+      if (Math.abs(desiredYawRate) < 0.01 && Math.abs(this.smoothYawRate) < 0.015) this.smoothYawRate = 0;
+      if (Math.abs(desiredPitchRate) < 0.01 && Math.abs(this.smoothPitchRate) < 0.015) this.smoothPitchRate = 0;
 
-      // Wing-level stabilizer using exact local bank relative to the nearest horizon (zero +-PI wrap cuts)
+      // Wing-level stabilizer: locks straight-path wings level when controlled without turning & keeps inverted steady
       const levelHoriz = Math.hypot(rightBefore.y, upBefore.y);
       const horizWeight = THREE.MathUtils.smoothstep(levelHoriz, 0.25, 0.55);
       let desiredRollRate = 0;
@@ -1639,17 +1615,17 @@ export class GameEngine {
         if (upBefore.y > 0.22) {
           const uprightFade = THREE.MathUtils.smoothstep(upBefore.y, 0.22, 0.65);
           const bankAngle = Math.atan2(rightBefore.y, upBefore.y);
-          const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
-          desiredRollRate = THREE.MathUtils.clamp((targetBank - bankAngle) * 5.2, -3.2, 3.2) * uprightFade * horizWeight;
+          const targetBank = Math.abs(turnInput) < 0.04 ? 0 : THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
+          desiredRollRate = THREE.MathUtils.clamp((targetBank - bankAngle) * 5.8, -3.2, 3.2) * uprightFade * horizWeight;
         } else if (upBefore.y < -0.22) {
-          // Inverted wings-level stabilizer: keeps upside-down flight rock-steady instead of violently flipping!
+          // Inverted wings-level stabilizer: keeps upside-down flight rock-steady along straight vector!
           const invertedFade = THREE.MathUtils.smoothstep(-upBefore.y, 0.22, 0.65);
           const invBankAngle = Math.atan2(-rightBefore.y, -upBefore.y);
-          const targetInvBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.42, -0.58, 0.58);
-          desiredRollRate = THREE.MathUtils.clamp((targetInvBank - invBankAngle) * 4.5, -2.8, 2.8) * invertedFade * horizWeight;
+          const targetInvBank = Math.abs(turnInput) < 0.04 ? 0 : THREE.MathUtils.clamp(this.smoothYawRate * 0.42, -0.58, 0.58);
+          desiredRollRate = THREE.MathUtils.clamp((targetInvBank - invBankAngle) * 5.0, -2.8, 2.8) * invertedFade * horizWeight;
         }
       }
-      this.smoothRollRate = THREE.MathUtils.lerp(this.smoothRollRate, desiredRollRate, damp);
+      this.smoothRollRate = THREE.MathUtils.lerp(this.smoothRollRate, desiredRollRate, Math.abs(desiredRollRate) < 0.02 ? stopDamp : damp);
 
       // Yaw around smoothly blended up axis (world +Y when upright, world -Y when inverted, local up through knife-edge/vertical)
       const worldUpBlend =
@@ -1716,6 +1692,24 @@ export class GameEngine {
     }
 
     const waveH = this.env.sampleWaveHeight(this.playerPos.x, this.playerPos.z, this.elapsed);
+    const altAboveWave = this.playerPos.y - waveH;
+
+    // Auto-GCAS: when uncontrolled & dangerously close to the ocean while descending, smoothly pull up & level upright!
+    if (!activeControl && this.catapultTimer <= 0 && this.cobraTimer <= 0 && ((altAboveWave < 56 && forward.y < 0.08) || altAboveWave < 28)) {
+      const hLen = Math.hypot(forward.x, forward.z);
+      const safeDir = new THREE.Vector3(hLen > 0.05 ? forward.x : 0, 0, hLen > 0.05 ? forward.z : -1).normalize();
+      safeDir.y = 0.28;
+      safeDir.normalize();
+      const targetPt = this.playerPos.clone().add(safeDir);
+      const lookMat = new THREE.Matrix4().lookAt(this.playerPos, targetPt, new THREE.Vector3(0, 1, 0));
+      const safeQ = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+      this.playerQuat.rotateTowards(safeQ, dt * 3.6);
+      this.smoothYawRate = 0;
+      this.smoothPitchRate = 0;
+      this.smoothRollRate = 0;
+      this.showBanner('AUTO-GCAS // PULLING UP & STABILIZING', 0.85);
+    }
+
     if (this.playerPos.y < waveH + 22 && this.catapultTimer <= 0) {
       if (Math.random() < 0.65) {
         this.particles.spawnSprayWake(new THREE.Vector3(this.playerPos.x, waveH + 1.0, this.playerPos.z), forward);
@@ -1777,9 +1771,9 @@ export class GameEngine {
       carrier: 'VIPER-2: ESCORTING CVN-68 NIMITZ!'
     };
     const voice: Record<WingmanOrder, string> = {
-      attack: 'Copy Lead, breaking to hunt priority targets!',
-      cover: 'Roger, sliding onto your six to clear your tail.',
-      carrier: 'Switching orbit to guard the Nimitz flight deck.'
+      attack: 'Say less, locking in on main threats.',
+      cover: 'Gotchu bro, sliding onto your six.',
+      carrier: 'Bet, camping the Nimitz deck for us.'
     };
     this.showBanner(msg[next], 2.0, true);
     this.sound.speakRadio(voice[next], true);
@@ -1805,15 +1799,14 @@ export class GameEngine {
     let target: EnemyEntity | null = null;
     if (this.wingmanOrder === 'cover') {
       target = banditChasingPlayer ?? [...this.enemies].sort((a, b) => a.position.distanceTo(this.playerPos) - b.position.distanceTo(this.playerPos))[0] ?? null;
-      this.wingmanThought = target ? `CLEARING SIX (${target.label})` : 'WATCHING YOUR TAIL';
+      this.wingmanThought = target ? `GOT YOUR SIX (${target.label})` : 'WATCHING YOUR TAIL';
     } else if (this.wingmanOrder === 'carrier') {
       target = bomberThreat ?? [...this.enemies].sort((a, b) => a.position.distanceTo(this.carrierPos) - b.position.distanceTo(this.carrierPos))[0] ?? null;
-      this.wingmanThought = target ? `GUARDING CVN-68 (${target.label})` : 'CARRIER PATROL';
+      this.wingmanThought = target ? `CAMPING NIMITZ (${target.label})` : 'DECK PATROL';
     } else {
-      // Autonomous smart priority: protect player if flanked close, else attack locked/boss/bomber
       if (banditChasingPlayer && this.wingmanThinkTimer <= 0) {
-        this.wingmanThinkTimer = 8;
-        this.sound.speakRadio('Bandit closing on your six Lead — engaging them now!');
+        this.wingmanThinkTimer = 18;
+        this.sound.speakRadio('Bro someone is riding your six — breaking to clear them!');
       }
       target =
         this.enemies.find((e) => e.id === this.lockedTargetId) ??
@@ -1822,7 +1815,7 @@ export class GameEngine {
         bomberThreat ??
         this.enemies[0] ??
         null;
-      this.wingmanThought = target ? `HUNTING ${target.label}` : this.practiceMode ? 'WING FORMATION' : 'SECTOR CLEAR';
+      this.wingmanThought = target ? `LOCKED ON ${target.label}` : this.practiceMode ? 'CHILLIN FORMATION' : 'SKY CLEAR NO CAP';
     }
 
     const patrolPos =
@@ -2894,7 +2887,7 @@ export class GameEngine {
     this.sonicCone.trigger();
     this.sound.playSonicBoom();
     this.showBanner('COBRA // IMMELMANN 180° REVERSAL', 1.5, true);
-    this.sound.speakRadio('Slick Cobra turn, Lead! Right behind you!');
+    this.sound.speakRadio('Okay that Cobra flip was lowkey clean!');
   }
 
   private assignWaveContract(waveNum: number): void {
@@ -2949,16 +2942,16 @@ export class GameEngine {
         this.slowMoTimer = 0.65;
         this.screenShake = Math.max(this.screenShake, 0.6);
         this.unlockMedal('BOSS SLAYER');
-        this.sound.speakRadio('Apex Boss going down! Direct kill confirmed!', true);
+        this.sound.speakRadio('SHEESH! Boss is cooked, huge W shot Lead!', true);
       } else if (e.kind === 'b2' || e.kind === 'cruiser') {
         const podPos = e.position.clone().setY(Math.max(120, e.position.y + 40));
         const podMesh = createSupplyPodMesh();
         podMesh.position.copy(podPos);
         this.scene.add(podMesh);
         this.supplyPods.push({ mesh: podMesh, pos: podPos, life: 45 });
-        this.sound.speakRadio('Supply chute deployed! Fly through that emerald flare for overdrive!');
-      } else if (source === 'cannon' && Math.random() < 0.35) {
-        this.sound.speakRadio('Splash one bandit! Good guns Lead!');
+        this.sound.speakRadio('Supply chute dropped — fly through that green flare for overdrive!');
+      } else if (source === 'cannon' && Math.random() < 0.14) {
+        this.sound.speakRadio('Cooked him! Easy splash.');
       }
       if (e.isNaval) {
         this.particles.spawnSplash(e.position, 2.8);

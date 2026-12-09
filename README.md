@@ -24,8 +24,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
   - **Coastal Archipelago Islands, SAM Batteries & Missile Cruisers:** 6 volcanic sea-stack islands with destructible `SAM BATTERY` radar emplacements plus armored guided-missile `CRUISER` flagships every 2 waves
   - **Diving Submarines & Surface Torpedoes:** `Type XXI` submarines alternating between surface patrols and periscope dives with white V-wake foam ribbons and interceptable torpedoes
   - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares, glowing **2.2× Critical Weakpoint Turbines**, siren arrivals, and **Slow-Mo Kill-Cam** splashes
-  - **Human-Like AI Teammate (`VIPER-2`) With Voice Radio (`Z`):** Evaluates combat threats in real time (`HUNTING BOSS`, `CLEARING SIX`, `GUARDING CVN-68`), speaks tactical callouts via Web Speech synthesis, and obeys `Attack` / `Cover` / `Carrier` orders
-  - **Sky Tanker Refuel Orbit & Parachute Supply Crates:** High-altitude `480m` refueling ring + descending emerald supply pods granting hull repair & `10s` Weapon Overdrive
+  - **Human-Like AI Teammate (`VIPER-2`) With Voice Radio (`Z`):** Evaluates combat threats in real time (`HUNTING BOSS`, `GOT YOUR SIX`, `CAMPING NIMITZ`), delivers Gen-Z radio callouts via Web Speech synthesis, and obeys `Attack` / `Cover` / `Carrier` orders
+  - **Parachute Supply Crates:** Descending emerald supply pods dropped by bombers & cruisers granting hull repair & `10s` Weapon Overdrive
   - **Dynamic Wave Contracts, Medals, Floating Damage & Ace Leaderboard:** Per-wave bonus contracts, unlockable Hangar Medals, rising `+CRIT`/`SPLASH` hit popups, G-force vignette, Mach shockwave flash, and Top-5 Sortie High Scores
 
 - **5 Secondary Ordnance Modes + 20mm Vulcan** ([src/assets/OrdnanceBuilder.ts](src/assets/OrdnanceBuilder.ts))

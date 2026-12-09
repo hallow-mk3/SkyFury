@@ -26,7 +26,6 @@ export interface HudFrameData {
   carrierPos: THREE.Vector3;
   carrierHp: number;
   carrierMaxHp: number;
-  tankerPos: THREE.Vector3;
   supplyPodPositions: THREE.Vector3[];
   enemies: EnemyEntity[];
   torpedoes: Torpedo[];
@@ -262,20 +261,7 @@ export class HudRenderer {
       }
     });
 
-    // Sky Tanker Refuel Ring & Parachute Supply Pod Markers
-    this.projectPoint(data.tankerPos, data.camera, w, h, (sx, sy, inFront, dist) => {
-      if (!inFront || sx < 20 || sx > w - 20 || sy < 20 || sy > h - 20) return;
-      ctx.strokeStyle = '#10b981';
-      ctx.fillStyle = '#10b981';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 11, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.font = '600 9.5px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`SKY TANKER ${(dist / 1000).toFixed(1)}km`, sx, sy - 15);
-    });
-
+    // Parachute Supply Pod Markers
     for (const podPos of data.supplyPodPositions) {
       this.projectPoint(podPos, data.camera, w, h, (sx, sy, inFront, dist) => {
         if (!inFront) return;
