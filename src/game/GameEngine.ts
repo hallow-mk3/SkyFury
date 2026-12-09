@@ -180,11 +180,9 @@ export class GameEngine {
 
   private playerPos = new THREE.Vector3(0, 26, 40);
   private playerQuat = new THREE.Quaternion();
-  private playerYaw = 0;
-  private playerPitch = 0;
-  private playerRoll = 0;
   private smoothYawRate = 0;
   private smoothPitchRate = 0;
+  private smoothRollRate = 0;
   private camUpSmooth = new THREE.Vector3(0, 1, 0);
   private playerSpeed = 115;
   private playerHp = 130;
@@ -505,11 +503,9 @@ export class GameEngine {
     this.carrierHp = this.carrierMaxHp;
 
     this.playerPos.set(0, 22, 48);
-    this.playerYaw = 0;
-    this.playerPitch = 0;
-    this.playerRoll = 0;
     this.smoothYawRate = 0;
     this.smoothPitchRate = 0;
+    this.smoothRollRate = 0;
     this.camUpSmooth.set(0, 1, 0);
     this.playerQuat.identity();
     this.playerSpeed = 90;
@@ -1124,11 +1120,12 @@ export class GameEngine {
     const sens = this.save.sensitivity;
     const pitchSign = this.save.invertPitch ? -1 : 1;
 
-    // Clean, intuitive flight model:
-    // - A/D (or Mouse X) turns heading cleanly & banks wings into turns, auto-leveling back to 0 when released.
-    // - W/Up (or S/Down) pitches smoothly; holding W/Up pulls through a full 360-degree loop/flip!
-    // - Releasing controls ALWAYS stabilizes upright (never upside down!).
-    // - Q/E performs optional barrel rolls that unwind smoothly when released.
+    // Singularity-free 3D quaternion flight model:
+    // - W/S (or Mouse Y) pitches smoothly around local wing axis (full 360-deg loops with zero gimbal lock!).
+    // - A/D (or Mouse X) turns cleanly and banks into turns.
+    // - Q/E performs barrel rolls + sideways strafe slip.
+    // - Smart stabilizer gently levels wings upright when upright, AND stabilizes cleanly upside-down when inverted
+    //   (zero +-PI branch cuts, zero vibration, zero aggressive flipping!).
     let turnInput = 0;
     let pitchInput = 0;
     let manualRollInput = 0;
@@ -1183,52 +1180,60 @@ export class GameEngine {
       this.playerSpeed = THREE.MathUtils.lerp(this.playerSpeed, targetSpd, dt * (afterburner ? 2.0 : 1.5));
     }
 
+    const fwdBefore = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
+    const upBefore = new THREE.Vector3(0, 1, 0).applyQuaternion(this.playerQuat);
+    const rightBefore = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerQuat);
+
     const desiredYawRate = THREE.MathUtils.clamp(turnInput, -1.2, 1.2) * this.effTurnRate;
-    const desiredPitchRate = THREE.MathUtils.clamp(pitchInput, -1.2, 1.2) * this.effPitchSpeed * 1.35;
+    let desiredPitchRate = THREE.MathUtils.clamp(pitchInput, -1.2, 1.2) * this.effPitchSpeed * 1.35;
+
+    // Soft pitch cushion near vertical only during upright mouse steering (keyboard W/S loops 360 deg freely)
+    if (mouseUsed && upBefore.y > 0.25) {
+      if (fwdBefore.y > 0.90 && desiredPitchRate > 0) {
+        desiredPitchRate *= THREE.MathUtils.smoothstep(0.97, 0.90, fwdBefore.y);
+      } else if (fwdBefore.y < -0.90 && desiredPitchRate < 0) {
+        desiredPitchRate *= THREE.MathUtils.smoothstep(-0.97, -0.90, fwdBefore.y);
+      }
+    }
 
     const damp = 1 - Math.exp(-dt * 9.0);
     this.smoothYawRate = THREE.MathUtils.lerp(this.smoothYawRate, desiredYawRate, damp);
     this.smoothPitchRate = THREE.MathUtils.lerp(this.smoothPitchRate, desiredPitchRate, damp);
 
-    // If inverted mid-loop, screen-left turn matches heading turn smoothly
-    const uprightSign = Math.cos(this.playerPitch) >= 0 ? 1 : -1;
-    this.playerYaw += this.smoothYawRate * uprightSign * dt;
-    this.playerPitch += this.smoothPitchRate * dt;
+    // Wing-level stabilizer using exact local bank relative to the nearest horizon (zero +-PI wrap cuts)
+    const levelHoriz = Math.hypot(rightBefore.y, upBefore.y);
+    const horizWeight = THREE.MathUtils.smoothstep(levelHoriz, 0.25, 0.55);
+    let desiredRollRate = 0;
 
-    // Wrap pitch cleanly into (-PI, PI]
-    while (this.playerPitch > Math.PI) this.playerPitch -= Math.PI * 2;
-    while (this.playerPitch <= -Math.PI) this.playerPitch += Math.PI * 2;
-
-    if (mouseUsed) {
-      // Mouse steering stays comfortably upright within [-68 deg, +68 deg]
-      this.playerPitch = THREE.MathUtils.clamp(this.playerPitch, -1.18, 1.18);
-    } else if (Math.abs(pitchInput) < 0.04 && this.catapultTimer <= 0) {
-      // If upside-down mid-loop and hands-off, recover upright; if upright, hold climb/dive path steadily!
-      if (Math.abs(this.playerPitch) > Math.PI * 0.52) {
-        const targetUpright = this.playerPitch > 0 ? Math.PI * 2 : -Math.PI * 2;
-        if (Math.abs(this.playerPitch) > Math.PI * 0.65) {
-          this.playerPitch = THREE.MathUtils.lerp(this.playerPitch, targetUpright, dt * 1.8);
-        } else {
-          this.playerPitch = THREE.MathUtils.lerp(this.playerPitch, 0, dt * 1.8);
-        }
+    if (manualRollInput !== 0) {
+      desiredRollRate = manualRollInput * 2.8;
+    } else if (horizWeight > 0) {
+      if (upBefore.y > 0.22) {
+        const uprightFade = THREE.MathUtils.smoothstep(upBefore.y, 0.22, 0.65);
+        const bankAngle = Math.atan2(rightBefore.y, upBefore.y);
+        const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
+        desiredRollRate = THREE.MathUtils.clamp((targetBank - bankAngle) * 5.2, -3.2, 3.2) * uprightFade * horizWeight;
+      } else if (upBefore.y < -0.22) {
+        // Inverted wings-level stabilizer: keeps upside-down flight rock-steady instead of violently flipping!
+        const invertedFade = THREE.MathUtils.smoothstep(-upBefore.y, 0.22, 0.65);
+        const invBankAngle = Math.atan2(-rightBefore.y, -upBefore.y);
+        const targetInvBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.42, -0.58, 0.58);
+        desiredRollRate = THREE.MathUtils.clamp((targetInvBank - invBankAngle) * 4.5, -2.8, 2.8) * invertedFade * horizWeight;
       }
     }
+    this.smoothRollRate = THREE.MathUtils.lerp(this.smoothRollRate, desiredRollRate, damp);
 
-    // Sideways / Roll: Q/E glides sideways + barrel rolls, A/D banks cleanly into turns & auto-levels to 0
-    if (manualRollInput !== 0) {
-      this.playerRoll += manualRollInput * 2.8 * dt;
-      while (this.playerRoll > Math.PI) this.playerRoll -= Math.PI * 2;
-      while (this.playerRoll <= -Math.PI) this.playerRoll += Math.PI * 2;
-    } else {
-      const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
-      this.playerRoll = THREE.MathUtils.lerp(this.playerRoll, targetBank, 1 - Math.exp(-dt * 8.5));
-    }
+    // Yaw around smoothly blended up axis (world +Y when upright, world -Y when inverted, local up through knife-edge/vertical)
+    const worldUpBlend =
+      THREE.MathUtils.smoothstep(Math.abs(upBefore.y), 0.25, 0.70) *
+      THREE.MathUtils.smoothstep(levelHoriz, 0.30, 0.65);
+    const signedWorldUp = new THREE.Vector3(0, upBefore.y >= 0 ? 1 : -1, 0);
+    const yawAxis = upBefore.clone().lerp(signedWorldUp, worldUpBlend).normalize();
 
-    // Construct orientation strictly as Q = Yaw(Y) * Pitch(X) * Roll(Z) — zero gimbal lock, zero upside-down bugs!
-    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.playerYaw);
-    const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.playerPitch);
-    const qRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.playerRoll);
-    this.playerQuat.copy(qYaw).multiply(qPitch).multiply(qRoll).normalize();
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(yawAxis, this.smoothYawRate * dt);
+    const qLocalPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.smoothPitchRate * dt);
+    const qLocalRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.smoothRollRate * dt);
+    this.playerQuat.premultiply(qYaw).multiply(qLocalPitch).multiply(qLocalRoll).normalize();
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
     const rightNow = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerQuat);
@@ -1240,7 +1245,7 @@ export class GameEngine {
 
     // Wingtip contrails
     this.contrailTimer += dt;
-    if ((afterburner || Math.abs(this.playerRoll) > 0.3 || Math.abs(this.smoothPitchRate) > 0.6) && this.contrailTimer > 0.04 && this.catapultTimer <= 0) {
+    if ((afterburner || Math.abs(rightNow.y) > 0.28 || Math.abs(this.smoothRollRate) > 0.35 || Math.abs(this.smoothPitchRate) > 0.6) && this.contrailTimer > 0.04 && this.catapultTimer <= 0) {
       this.contrailTimer = 0;
       for (const side of [-5.2, 5.2]) {
         const tip = this.playerPos.clone().addScaledVector(rightNow, side).addScaledVector(forward, -2.5);
@@ -1259,12 +1264,18 @@ export class GameEngine {
 
     const horizDist = Math.hypot(this.playerPos.x - this.carrierPos.x, this.playerPos.z - this.carrierPos.z);
     if (horizDist > 4000) {
-      const toCenter = this.carrierPos.clone().sub(this.playerPos);
-      const targetYaw = Math.atan2(-toCenter.x, -toCenter.z);
-      let diffYaw = targetYaw - this.playerYaw;
-      while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
-      while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
-      this.playerYaw += diffYaw * dt * 1.4;
+      const toCenter = this.carrierPos.clone().sub(this.playerPos).setY(0);
+      const horizFwd = new THREE.Vector3(forward.x, 0, forward.z);
+      if (toCenter.lengthSq() > 0.01 && horizFwd.lengthSq() > 0.01) {
+        toCenter.normalize();
+        horizFwd.normalize();
+        const turnAngle = Math.atan2(
+          horizFwd.z * toCenter.x - horizFwd.x * toCenter.z,
+          THREE.MathUtils.clamp(horizFwd.dot(toCenter), -1, 1)
+        );
+        const qReturn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turnAngle * Math.min(1, dt * 1.4));
+        this.playerQuat.premultiply(qReturn).normalize();
+      }
       this.showBanner('RETURNING TO COMBAT ZONE', 1.2);
     }
 
@@ -1282,7 +1293,9 @@ export class GameEngine {
       if (forward.y < -0.18) {
         this.particles.spawnSplash(new THREE.Vector3(this.playerPos.x, waveH, this.playerPos.z), 1.1);
         this.damagePlayer(6);
-        this.playerPitch = 0.25;
+        const liftTarget = new THREE.Vector3(forward.x, 0.25, forward.z).normalize();
+        const qLift = new THREE.Quaternion().setFromUnitVectors(forward, liftTarget);
+        this.playerQuat.premultiply(qLift).normalize();
       }
     }
 
@@ -2479,13 +2492,13 @@ export class GameEngine {
     this.camPosSmooth.lerp(desiredPos, 1 - Math.exp(-dt * 12));
     this.camLookSmooth.lerp(desiredLook, 1 - Math.exp(-dt * 16));
 
-    // Smooth camera Up vector: tracks plane during 360 loops/flips, gently levels horizon when upright!
-    const targetUp =
-      this.cameraMode === 'top_down'
-        ? new THREE.Vector3(0, 1, 0)
-        : up.y > 0.35
-          ? up.clone().lerp(new THREE.Vector3(0, 1, 0), 0.55).normalize()
-          : up;
+    // Smooth continuous camera Up vector: gently blends toward world +Y when upright, tracks jet seamlessly upside down!
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const uprightBlend = this.cameraMode === 'top_down' ? 1 : THREE.MathUtils.smoothstep(up.y, 0.1, 0.85) * 0.55;
+    const targetUp = this.cameraMode === 'top_down' ? worldUp : up.clone().lerp(worldUp, uprightBlend).normalize();
+    if (this.camUpSmooth.dot(targetUp) < -0.92) {
+      this.camUpSmooth.addScaledVector(right, 0.25).normalize();
+    }
     this.camUpSmooth.lerp(targetUp, 1 - Math.exp(-dt * 8)).normalize();
 
     this.camera.position.copy(this.camPosSmooth);
