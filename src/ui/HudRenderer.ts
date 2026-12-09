@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import type { EnemyEntity, HitIndicator, HomingMissile, SecondaryWeaponId, Torpedo } from '../types';
+import type {
+  ContractState,
+  EnemyEntity,
+  FloatingDamage,
+  HitIndicator,
+  HomingMissile,
+  KillFeedItem,
+  SecondaryWeaponId,
+  Torpedo
+} from '../types';
 
 export interface HudFrameData {
   playerPos: THREE.Vector3;
@@ -25,6 +34,11 @@ export interface HudFrameData {
   activeWeapon: SecondaryWeaponId;
   incomingMissiles: HomingMissile[];
   hitIndicators: HitIndicator[];
+  floatingHits: FloatingDamage[];
+  killFeed: KillFeedItem[];
+  contract: ContractState | null;
+  gLoad: number;
+  sonicFlash: number;
   rearming: boolean;
   camera: THREE.PerspectiveCamera;
   mouseNormX: number;
@@ -298,9 +312,11 @@ export class HudRenderer {
               : warnAmber
             : enemy.kind === 'b2'
               ? '#fb923c'
-              : enemy.kind === 'submarine'
-                ? '#38bdf8'
-                : hudGreen;
+              : enemy.kind === 'sam_site'
+                ? '#fbbf24'
+                : enemy.kind === 'submarine'
+                  ? '#38bdf8'
+                  : hudGreen;
 
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
@@ -514,6 +530,75 @@ export class HudRenderer {
         ctx.lineTo(cx + Math.cos(ang) * rOuter, cy + Math.sin(ang) * rOuter);
         ctx.stroke();
       }
+    }
+
+    // 9. Floating Damage / Crit Popups
+    for (const fh of data.floatingHits) {
+      this.projectPoint(fh.worldPos, data.camera, w, h, (fx, fy, inFront) => {
+        if (!inFront) return;
+        const t = 1 - fh.life / fh.maxLife;
+        const rise = t * 34;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, fh.life / (fh.maxLife * 0.45)));
+        ctx.fillStyle = fh.color;
+        ctx.font = fh.text.includes('CRIT') || fh.text.includes('SPLASH') ? '800 13px "JetBrains Mono", monospace' : '700 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(fh.text, fx, fy - 18 - rise);
+        ctx.restore();
+      });
+    }
+
+    // 10. High-G Blackout Vignette & Mach Shockwave Ring
+    if (data.gLoad > 0.25) {
+      const gAlpha = Math.min(0.45, (data.gLoad - 0.25) * 0.42);
+      const gGrad = ctx.createRadialGradient(cx, cy, Math.min(cx, cy) * 0.45, cx, cy, Math.hypot(cx, cy));
+      gGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      gGrad.addColorStop(1, `rgba(2, 6, 12, ${gAlpha})`);
+      ctx.fillStyle = gGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    if (data.sonicFlash > 0) {
+      const prog = 1 - data.sonicFlash;
+      const rad = Math.min(w, h) * (0.14 + prog * 0.65);
+      ctx.strokeStyle = `rgba(224, 242, 254, ${data.sonicFlash * 0.55})`;
+      ctx.lineWidth = 3 * data.sonicFlash + 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 11. Active Bonus Contract + Tactical Kill Feed (under Top-Left carrier rail)
+    let leftY = 82;
+    if (data.contract) {
+      const c = data.contract;
+      ctx.fillStyle = 'rgba(8, 12, 17, 0.58)';
+      ctx.fillRect(18, leftY, 248, 28);
+      ctx.strokeStyle = c.completed ? '#4ef2a1' : '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(18, leftY);
+      ctx.lineTo(18, leftY + 28);
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = c.completed ? '#4ef2a1' : '#fde047';
+      ctx.fillText(c.completed ? `CONTRACT DONE // +${c.rewardCr} CR` : `CONTRACT: ${c.title}`, 26, leftY + 12);
+      ctx.fillStyle = '#d1d5db';
+      ctx.font = '600 9.5px "JetBrains Mono", monospace';
+      ctx.fillText(c.completed ? 'BONUS CREDITS AWARDED' : `PROGRESS ${c.progress}/${c.target}  (+${c.rewardCr} CR)`, 26, leftY + 23);
+      leftY += 36;
+    }
+
+    for (const kf of data.killFeed.slice(-3)) {
+      ctx.textAlign = 'left';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = kf.color;
+      ctx.globalAlpha = Math.min(1, kf.life * 1.4);
+      ctx.fillText(`» ${kf.text}`, 20, leftY + 10);
+      ctx.globalAlpha = 1;
+      leftY += 15;
     }
 
     ctx.restore();

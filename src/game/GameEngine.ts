@@ -7,24 +7,36 @@ import {
   AIRCRAFT_SPECS,
   DIFFICULTIES,
   type CameraMode,
+  type ContractState,
   type DifficultyId,
   type EnemyEntity,
   type EnemyKind,
   type Flare,
+  type FloatingDamage,
   type GameMode,
   type HitIndicator,
   type HomingMissile,
   type KillBreakdown,
+  type KillFeedItem,
   type PlayableJetId,
   type Projectile,
   type SecondaryWeaponId,
   type Torpedo,
   type WaveDefinition,
   type WeaponLoadout,
-  type WeatherMode
+  type WeatherMode,
+  type WingmanOrder
 } from '../types';
 import { applyLiveryTint, createAircraftAnimRig, ModelLibrary, type AircraftAnimRig } from '../assets/ModelLoader';
-import { createEscortDestroyerMesh, createJdamMesh, createRocketMesh, createTorpedoMesh } from '../assets/OrdnanceBuilder';
+import {
+  createEscortDestroyerMesh,
+  createIslandMesh,
+  createJdamMesh,
+  createRocketMesh,
+  createSamBatteryMesh,
+  createTorpedoMesh,
+  createWakeMesh
+} from '../assets/OrdnanceBuilder';
 import { OceanSkyEnvironment } from '../world/Environment';
 import { ParticleSystem } from '../fx/ParticleSystem';
 import { AfterburnerRig } from '../fx/AfterburnerRig';
@@ -98,7 +110,9 @@ export interface GameUICallbacks {
     sensitivity: number;
     gearDeployed: boolean;
     weather: WeatherMode;
+    wingmanOrder: WingmanOrder;
     cobraReady: boolean;
+    quickStartVisible: boolean;
     bannerMsg: string | null;
   }) => void;
   onGameOver: (summary: {
@@ -110,6 +124,8 @@ export interface GameUICallbacks {
     difficulty: DifficultyId;
     kills: KillBreakdown;
     survivalSec: number;
+    leaderboard: PlayerSaveData['leaderboard'];
+    newMedals: string[];
   }) => void;
   onPauseChanged: (paused: boolean) => void;
 }
@@ -168,6 +184,7 @@ export class GameEngine {
   private rearmRingMesh: THREE.Mesh | null = null;
   private deckLightMats: THREE.MeshBasicMaterial[] = [];
   private escorts: { mesh: THREE.Group; offsetX: number; offsetZ: number; cooldown: number }[] = [];
+  private islands: { mesh: THREE.Group; x: number; z: number }[] = [];
 
   // Player
   private playerRoot = new THREE.Group();
@@ -196,6 +213,7 @@ export class GameEngine {
 
   // Allied Wingman (VIPER-2)
   private wingman: WingmanEntity | null = null;
+  private wingmanOrder: WingmanOrder = 'attack';
 
   // Effective upgraded + difficulty-scaled player stats
   private effAfterburner = 265;
@@ -236,6 +254,10 @@ export class GameEngine {
   private beams: BeamFlash[] = [];
   private flares: Flare[] = [];
   private hitIndicators: HitIndicator[] = [];
+  private floatingHits: FloatingDamage[] = [];
+  private killFeed: KillFeedItem[] = [];
+  private contract: ContractState | null = null;
+  private sessionMedals: string[] = [];
 
   private lockedTargetId: number | null = null;
   private multiLockIds: number[] = [];
@@ -248,7 +270,12 @@ export class GameEngine {
   private slowMoTimer = 0;
   private cobraTimer = 0;
   private cobraCooldown = 0;
+  private cobraPostTimer = 0;
+  private gLoad = 0;
+  private sonicFlash = 0;
+  private quickStartTimer = 0;
   private rearming = false;
+  private gpPrevButtons = new Map<number, boolean>();
 
   // Progression
   private wave = 1;
@@ -382,15 +409,38 @@ export class GameEngine {
     this.rearmRingMesh.position.set(0, 26, 20);
     this.carrierGroup.add(this.rearmRingMesh);
 
+    // Carrier white V-wake foam ribbon
+    this.carrierGroup.add(createWakeMesh(48, 280));
+
     // Strike Group Escort Destroyers flanking the USS Nimitz
     for (const esc of this.escorts) this.scene.remove(esc.mesh);
     this.escorts = [];
     for (const [ox, oz] of [[-240, -90], [240, -90]]) {
       const escMesh = createEscortDestroyerMesh();
+      escMesh.add(createWakeMesh(22, 165));
       escMesh.position.set(ox, 0, oz);
       this.scene.add(escMesh);
       this.escorts.push({ mesh: escMesh, offsetX: ox, offsetZ: oz, cooldown: Math.random() });
     }
+
+    // Volcanic Archipelago Sea-Stack Islands framing the combat sector
+    for (const isl of this.islands) this.scene.remove(isl.mesh);
+    this.islands = [];
+    const islandSpecs: [number, number, number][] = [
+      [-1050, -780, 2.2],
+      [1120, -640, 2.5],
+      [-1380, 620, 2.0],
+      [1350, 740, 2.4],
+      [-420, -1650, 2.8],
+      [540, -1720, 2.1]
+    ];
+    islandSpecs.forEach(([ix, iz, sc], idx) => {
+      const mesh = createIslandMesh(idx + 1, sc);
+      mesh.position.set(ix, -0.8, iz);
+      this.scene.add(mesh);
+      this.islands.push({ mesh, x: ix, z: iz });
+    });
+
     this.sound.setMusicEnabled(this.save.musicEnabled);
   }
 
@@ -568,6 +618,12 @@ export class GameEngine {
     this.slowMoTimer = 0;
     this.cobraTimer = 0;
     this.cobraCooldown = 0;
+    this.cobraPostTimer = 0;
+    this.gLoad = 0;
+    this.sonicFlash = 0;
+    this.quickStartTimer = 10.5;
+    this.wingmanOrder = 'attack';
+    this.sessionMedals = [];
     this.wasAfterburner = false;
     this.trapCooldown = 0;
 
@@ -750,6 +806,9 @@ export class GameEngine {
     this.beams = [];
     this.flares = [];
     this.hitIndicators = [];
+    this.floatingHits = [];
+    this.killFeed = [];
+    this.contract = null;
     this.particles.clear();
   }
 
@@ -824,11 +883,23 @@ export class GameEngine {
       );
       this.createEnemy('submarine', pos);
     }
+
+    // Coastal SAM Radar Batteries stationed on archipelago islands (Wave 2+)
+    if ((waveNum >= 2 || diff.id === 'cranked11') && this.islands.length > 0) {
+      const samCount = Math.min(3, Math.floor(waveNum / 2) + (diff.id === 'cranked11' ? 1 : 0));
+      for (let i = 0; i < samCount; i++) {
+        const isl = this.islands[(waveNum + i) % this.islands.length];
+        this.createEnemy('sam_site', new THREE.Vector3(isl.x, 26, isl.z));
+      }
+    }
+
+    this.assignWaveContract(waveNum);
   }
 
   private createEnemy(kind: EnemyKind, pos: THREE.Vector3, isBoss = false): void {
     const diff = DIFFICULTIES[this.save.difficulty];
-    const { group, animations } = this.models.instantiate(kind);
+    const isSam = kind === 'sam_site';
+    const { group, animations } = isSam ? { group: createSamBatteryMesh(), animations: [] } : this.models.instantiate(kind);
     if (isBoss) {
       applyLiveryTint(group, 0x8f1d2c);
       group.scale.setScalar(1.22);
@@ -845,19 +916,23 @@ export class GameEngine {
     group.position.copy(pos);
     this.scene.add(group);
 
-    const rig = createAircraftAnimRig(kind, group, animations, true);
+    const rig = isSam ? { mixer: null, gearAction: null, weaponAction: null, gearClipDuration: 0 } : createAircraftAnimRig(kind, group, animations, true);
 
     const id = this.nextEnemyId++;
-    if (kind !== 'submarine') {
+    if (kind !== 'submarine' && !isSam) {
       const flameRig = new AfterburnerRig(group, kind, isBoss ? 0xfbbf24 : kind === 'su57' ? 0xf43f5e : 0xff7b29);
       this.enemyFlameRigs.set(id, flameRig);
+    }
+    if (kind === 'submarine') {
+      group.add(createWakeMesh(14, 110));
     }
 
     const configs: Record<EnemyKind, { label: string; hp: number; speed: number; radius: number; score: number; credits: number; naval: boolean }> = {
       su30: { label: 'SU-30', hp: 70, speed: 82, radius: 14, score: 250, credits: 160, naval: false },
       su57: { label: 'SU-57', hp: 90, speed: 102, radius: 14, score: 400, credits: 260, naval: false },
       b2: { label: 'B-2 SPIRIT', hp: 175, speed: 70, radius: 24, score: 650, credits: 420, naval: false },
-      submarine: { label: 'TYPE XXI SUB', hp: 140, speed: 14, radius: 28, score: 500, credits: 340, naval: true }
+      submarine: { label: 'TYPE XXI SUB', hp: 140, speed: 14, radius: 28, score: 500, credits: 340, naval: true },
+      sam_site: { label: 'SAM BATTERY', hp: 130, speed: 0, radius: 20, score: 450, credits: 320, naval: false }
     };
     const cfg = configs[kind];
 
@@ -1013,10 +1088,21 @@ export class GameEngine {
     }
     if (this.hitMarkerTimer > 0) this.hitMarkerTimer -= dt;
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
+    if (this.sonicFlash > 0) this.sonicFlash = Math.max(0, this.sonicFlash - dt * 2.1);
+    if (this.quickStartTimer > 0) this.quickStartTimer = Math.max(0, this.quickStartTimer - dt);
+    if (this.cobraPostTimer > 0) this.cobraPostTimer = Math.max(0, this.cobraPostTimer - dt);
 
     for (let i = this.hitIndicators.length - 1; i >= 0; i--) {
       this.hitIndicators[i].life -= dt;
       if (this.hitIndicators[i].life <= 0) this.hitIndicators.splice(i, 1);
+    }
+    for (let i = this.floatingHits.length - 1; i >= 0; i--) {
+      this.floatingHits[i].life -= dt;
+      if (this.floatingHits[i].life <= 0) this.floatingHits.splice(i, 1);
+    }
+    for (let i = this.killFeed.length - 1; i >= 0; i--) {
+      this.killFeed[i].life -= dt;
+      if (this.killFeed[i].life <= 0) this.killFeed.splice(i, 1);
     }
 
     const railChargeRate = diff.id === 'cranked11' ? 58 : 32;
@@ -1117,6 +1203,11 @@ export class GameEngine {
         activeWeapon: this.activeWeapon,
         incomingMissiles: this.missiles,
         hitIndicators: this.hitIndicators,
+        floatingHits: this.floatingHits,
+        killFeed: this.killFeed,
+        contract: this.contract,
+        gLoad: this.gLoad,
+        sonicFlash: this.sonicFlash,
         rearming: this.rearming,
         camera: this.camera,
         mouseNormX: this.mouseNormX,
@@ -1232,6 +1323,18 @@ export class GameEngine {
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) pitchInput += 1 * pitchSign;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) pitchInput -= 1 * pitchSign;
 
+    // Optional plug-and-play Xbox/PS Gamepad analog sticks
+    const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
+    if (gp) {
+      const dead = 0.14;
+      const gx = Math.abs(gp.axes[0] ?? 0) > dead ? -(gp.axes[0] ?? 0) : 0;
+      const gy = Math.abs(gp.axes[1] ?? 0) > dead ? -(gp.axes[1] ?? 0) : 0;
+      const gRoll = Math.abs(gp.axes[2] ?? 0) > dead ? -(gp.axes[2] ?? 0) : 0;
+      if (gx !== 0) turnInput += gx;
+      if (gy !== 0) pitchInput += gy * pitchSign;
+      if (gRoll !== 0) manualRollInput += gRoll;
+    }
+
     const keyboardActive = turnInput !== 0 || pitchInput !== 0 || manualRollInput !== 0;
 
     if (
@@ -1249,11 +1352,12 @@ export class GameEngine {
       pitchInput = -Math.sign(my) * Math.pow(Math.abs(my), 1.1) * sens * pitchSign;
     }
 
-    let afterburner = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    let afterburner = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp?.buttons[6]?.pressed);
     const airbrake = this.keys.has('ControlLeft') || this.keys.has('KeyC');
 
     if (afterburner && !this.wasAfterburner && this.catapultTimer <= 0) {
       this.sonicCone.trigger();
+      this.sonicFlash = 1.0;
       this.sound.playSonicBoom();
     }
     this.wasAfterburner = afterburner;
@@ -1309,6 +1413,7 @@ export class GameEngine {
       this.smoothYawRate = 0;
       this.smoothPitchRate = 0;
       this.smoothRollRate = 0;
+      this.gLoad = THREE.MathUtils.lerp(this.gLoad, 1.0, dt * 8);
     } else {
       const desiredYawRate = THREE.MathUtils.clamp(turnInput, -1.2, 1.2) * this.effTurnRate;
       let desiredPitchRate = THREE.MathUtils.clamp(pitchInput, -1.2, 1.2) * this.effPitchSpeed * 1.35;
@@ -1360,6 +1465,8 @@ export class GameEngine {
       const qLocalPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.smoothPitchRate * dt);
       const qLocalRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.smoothRollRate * dt);
       this.playerQuat.premultiply(qYaw).multiply(qLocalPitch).multiply(qLocalRoll).normalize();
+      const rawG = (Math.abs(this.smoothPitchRate) * 0.45 + Math.abs(this.smoothYawRate) * 0.25) * (this.playerSpeed / Math.max(80, this.effCruiseSpeed));
+      this.gLoad = THREE.MathUtils.lerp(this.gLoad, rawG, dt * 6);
     }
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
@@ -1435,6 +1542,7 @@ export class GameEngine {
       this.awardCredits(250);
       this.catapultTimer = 1.25;
       this.setGearState(true);
+      this.unlockMedal('TRAP ACE');
       this.showBanner('CARRIER TRAP LANDING // +250 CR & FULL REARM', 2.6, true);
     } else if (distCarrier < 200 && this.playerPos.y < 100 && this.catapultTimer <= 0) {
       this.rearming = true;
@@ -1457,6 +1565,19 @@ export class GameEngine {
     }
   }
 
+  public cycleWingmanOrder(): void {
+    const order: WingmanOrder[] = ['attack', 'cover', 'carrier'];
+    const next = order[(order.indexOf(this.wingmanOrder) + 1) % order.length];
+    this.wingmanOrder = next;
+    const msg: Record<WingmanOrder, string> = {
+      attack: 'VIPER-2: WILCO — ENGAGING PRIORITY HOSTILES!',
+      cover: 'VIPER-2: BREAKING TO COVER YOUR SIX!',
+      carrier: 'VIPER-2: ESCORTING CVN-68 NIMITZ!'
+    };
+    this.showBanner(msg[next], 2.0, true);
+    this.emitHudState();
+  }
+
   private updateWingman(dt: number): void {
     if (!this.wingman) return;
     const w = this.wingman;
@@ -1465,11 +1586,35 @@ export class GameEngine {
     w.trailTimer += dt;
     w.flameRig.update(this.elapsed + 3.1, 0.78, false);
 
-    // Engage closest aerial enemy or escort player in formation
-    const target = this.enemies.find((e) => !e.isNaval) ?? null;
+    let target: EnemyEntity | null = null;
+    if (this.wingmanOrder === 'cover') {
+      // Prioritize bandits closest to the player
+      target =
+        [...this.enemies]
+          .filter((e) => e.kind === 'su30' || e.kind === 'su57')
+          .sort((a, b) => a.position.distanceTo(this.playerPos) - b.position.distanceTo(this.playerPos))[0] ?? null;
+    } else if (this.wingmanOrder === 'carrier') {
+      // Defend USS Nimitz against bombers, subs & closest threats
+      target =
+        [...this.enemies]
+          .sort((a, b) => a.position.distanceTo(this.carrierPos) - b.position.distanceTo(this.carrierPos))[0] ?? null;
+    } else {
+      target =
+        this.enemies.find((e) => e.id === this.lockedTargetId) ??
+        this.enemies.find((e) => e.isBoss) ??
+        this.enemies.find((e) => !e.isNaval) ??
+        this.enemies[0] ??
+        null;
+    }
+
+    const patrolPos =
+      this.wingmanOrder === 'carrier'
+        ? this.carrierPos.clone().add(new THREE.Vector3(Math.cos(this.elapsed * 0.4) * 240, 110, Math.sin(this.elapsed * 0.4) * 240))
+        : this.playerPos.clone().add(new THREE.Vector3(-45, 14, 38));
+
     const goalPos = target
-      ? target.position.clone().add(new THREE.Vector3(Math.cos(this.elapsed) * 140, 35, Math.sin(this.elapsed) * 140))
-      : this.playerPos.clone().add(new THREE.Vector3(-45, 12, 35));
+      ? target.position.clone().add(new THREE.Vector3(Math.cos(this.elapsed) * 140, 42, Math.sin(this.elapsed) * 140))
+      : patrolPos;
 
     const desiredDir = goalPos.sub(w.position).normalize();
     const targetQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), desiredDir);
@@ -1537,12 +1682,21 @@ export class GameEngine {
     if (this.secondaryCooldown > 0) this.secondaryCooldown -= dt;
     if (this.flareCooldown > 0) this.flareCooldown -= dt;
 
-    if ((this.keys.has('Space') || this.mouseDownLeft) && this.cannonCooldown <= 0) {
+    const gp = navigator.getGamepads ? navigator.getGamepads()[0] : null;
+    const gpOnce = (btnIdx: number): boolean => {
+      const pressed = Boolean(gp?.buttons[btnIdx]?.pressed);
+      const was = this.gpPrevButtons.get(btnIdx) ?? false;
+      this.gpPrevButtons.set(btnIdx, pressed);
+      return pressed && !was;
+    };
+
+    const cannonHeld = this.keys.has('Space') || this.mouseDownLeft || Boolean(gp?.buttons[7]?.pressed) || Boolean(gp?.buttons[0]?.pressed);
+    if (cannonHeld && this.cannonCooldown <= 0) {
       this.cannonCooldown = cdMult / spec.cannonRate;
       this.firePlayerCannon(spec.cannonDamage);
     }
 
-    if (this.keys.has('KeyF') && this.secondaryCooldown <= 0) {
+    if ((this.keys.has('KeyF') || gpOnce(2)) && this.secondaryCooldown <= 0) {
       this.fireActiveSecondary();
     }
 
@@ -1554,8 +1708,14 @@ export class GameEngine {
       this.fireJdam();
     }
 
-    if ((this.keys.has('KeyX') || this.keys.has('KeyG')) && this.flareCooldown <= 0) {
+    if ((this.keys.has('KeyX') || this.keys.has('KeyG') || gpOnce(5)) && this.flareCooldown <= 0) {
       this.deployFlares();
+    }
+
+    if (gpOnce(3)) this.triggerCobraFlip();
+    if (gpOnce(4)) {
+      const next = WEAPON_ORDER[(WEAPON_ORDER.indexOf(this.activeWeapon) + 1) % WEAPON_ORDER.length];
+      this.selectWeapon(next);
     }
   }
 
@@ -1791,14 +1951,16 @@ export class GameEngine {
             hitDist = proj;
             const hitPoint = start.clone().addScaledVector(fireDir, proj);
             let finalDmg = 78;
+            let isCrit = false;
             if (e.isBoss && this.isBossWeakpointHit(e, hitPoint)) {
               finalDmg = Math.round(78 * 2.2);
+              isCrit = true;
               this.showBanner('RAILGUN WEAKPOINT CRIT // 2.2X DMG!', 1.2);
             }
             this.particles.spawnExplosion(hitPoint, 0.85);
             this.hitMarkerTimer = 0.25;
             this.sound.playHit();
-            this.damageEnemy(ei, finalDmg);
+            this.damageEnemy(ei, finalDmg, 'railgun', isCrit);
           }
         }
       }
@@ -1963,7 +2125,21 @@ export class GameEngine {
         flame.update(this.elapsed + e.id, 0.85, Boolean(e.isBoss) || diff.id === 'hard' || diff.id === 'cranked11');
       }
 
-      if (e.kind === 'submarine') {
+      if (e.kind === 'sam_site') {
+        // Stationary island SAM radar turret firing surface-to-air missiles & AA tracers
+        const toPlayer = this.playerPos.clone().sub(e.position);
+        const dist = toPlayer.length();
+        e.mesh.rotation.y += dt * 0.9;
+        if (dist < 1300 && e.fireCooldown <= 0) {
+          e.fireCooldown = 1.6 / diff.enemyFireRateMult;
+          this.fireEnemyCannon(e);
+        }
+        if (dist < 1850 && e.missileCooldown <= 0) {
+          e.missileCooldown = 15 / diff.enemyFireRateMult;
+          this.fireEnemyMissile(e, false);
+        }
+        continue;
+      } else if (e.kind === 'submarine') {
         e.patrolAngle += dt * 0.035;
         const targetPt = new THREE.Vector3(
           this.carrierPos.x + Math.cos(e.patrolAngle) * 620,
@@ -2209,11 +2385,13 @@ export class GameEngine {
             this.hitMarkerTimer = 0.14;
             this.sound.playHit();
             let finalDmg = p.damage;
+            let isCrit = false;
             if (e.isBoss && this.isBossWeakpointHit(e, p.position)) {
               finalDmg = Math.round(p.damage * 2.2);
+              isCrit = true;
               this.showBanner('WEAKPOINT CRIT // 2.2X DMG', 0.9);
             }
-            this.damageEnemy(ei, finalDmg);
+            this.damageEnemy(ei, finalDmg, 'cannon', isCrit);
             remove = true;
             break;
           }
@@ -2296,7 +2474,7 @@ export class GameEngine {
           const e = this.enemies[ei];
           if (m.position.distanceTo(e.position) < e.radius + 7.5) {
             this.hitMarkerTimer = 0.25;
-            this.damageEnemy(ei, m.damage);
+            this.damageEnemy(ei, m.damage, 'missile');
             detonate = true;
             break;
           }
@@ -2462,29 +2640,84 @@ export class GameEngine {
     if (this.mode !== 'playing' || this.catapultTimer > 0 || this.cobraTimer > 0 || this.cobraCooldown > 0) return;
     this.cobraTimer = 0.72;
     this.cobraCooldown = 1.4;
+    this.cobraPostTimer = 4.5;
+    this.sonicFlash = 0.85;
     this.sonicCone.trigger();
     this.sound.playSonicBoom();
     this.showBanner('COBRA // IMMELMANN 180° REVERSAL', 1.5, true);
   }
 
-  private damageEnemy(idx: number, dmg: number): void {
+  private assignWaveContract(waveNum: number): void {
+    const pool: ContractState[] = [
+      { title: 'GUN ACE: 2 CANNON KILLS', kind: 'cannon_kills', progress: 0, target: 2, rewardCr: 450, completed: false },
+      { title: 'FOX-2 EXPERT: 4 MISSILE HITS', kind: 'missile_hits', progress: 0, target: 4, rewardCr: 380, completed: false },
+      { title: 'COBRA ACE: SCORE HIT AFTER FLIP [K]', kind: 'cobra_hits', progress: 0, target: 2, rewardCr: 520, completed: false },
+      { title: 'STRIKE LEAD: SINK SUB OR SAM SITE', kind: 'heavy_kills', progress: 0, target: 1, rewardCr: 550, completed: false }
+    ];
+    this.contract = structuredClone(pool[(waveNum - 1) % pool.length]);
+  }
+
+  private advanceContract(kind: ContractState['kind'], amount = 1): void {
+    if (!this.contract || this.contract.completed || this.contract.kind !== kind) return;
+    this.contract.progress = Math.min(this.contract.target, this.contract.progress + amount);
+    if (this.contract.progress >= this.contract.target) {
+      this.contract.completed = true;
+      this.awardCredits(this.contract.rewardCr);
+      this.unlockMedal('CONTRACT PRO');
+      this.killFeed.push({ text: `CONTRACT COMPLETE +${this.contract.rewardCr} CR`, color: '#4ef2a1', life: 4.5 });
+      this.showBanner(`CONTRACT COMPLETE // +${this.contract.rewardCr} CR!`, 2.4, true);
+    }
+  }
+
+  private unlockMedal(title: string): void {
+    if (!this.save.medals.includes(title)) {
+      this.save.medals.push(title);
+      this.sessionMedals.push(title);
+      writeSaveData(this.save);
+      this.killFeed.push({ text: `MEDAL UNLOCKED: ${title}`, color: '#fde047', life: 5.0 });
+    }
+  }
+
+  private damageEnemy(idx: number, dmg: number, source: 'cannon' | 'missile' | 'railgun' | 'other' = 'other', isCrit = false): void {
     const e = this.enemies[idx];
     if (!e) return;
     e.hp -= dmg;
+
+    this.floatingHits.push({
+      worldPos: e.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 8, 6, 0)),
+      text: isCrit ? `CRIT -${Math.round(dmg)}` : `-${Math.round(dmg)}`,
+      color: isCrit ? '#38bdf8' : '#fde047',
+      life: 0.75,
+      maxLife: 0.75
+    });
+
+    if (source === 'missile') this.advanceContract('missile_hits', 1);
+    if (this.cobraPostTimer > 0) this.advanceContract('cobra_hits', 1);
+
     if (e.hp <= 0) {
       if (e.isBoss) {
         this.slowMoTimer = 0.65;
         this.screenShake = Math.max(this.screenShake, 0.6);
+        this.unlockMedal('BOSS SLAYER');
       }
       if (e.isNaval) {
         this.particles.spawnSplash(e.position, 2.8);
         this.particles.spawnExplosion(e.position.clone().add(new THREE.Vector3(0, 6, 0)), 2.2);
         this.kills.submarines++;
+        this.unlockMedal('SUB HUNTER');
+        this.advanceContract('heavy_kills', 1);
       } else {
         this.particles.spawnExplosion(e.position, e.isBoss ? 3.2 : e.kind === 'b2' ? 2.6 : 1.8);
         if (e.kind === 'b2') this.kills.bombers++;
-        else this.kills.fighters++;
+        else if (e.kind === 'sam_site') {
+          this.kills.submarines++;
+          this.advanceContract('heavy_kills', 1);
+        } else this.kills.fighters++;
       }
+
+      if (source === 'cannon') this.advanceContract('cannon_kills', 1);
+      if (this.save.difficulty === 'cranked11') this.unlockMedal('CRANKED WARRIOR');
+      this.unlockMedal('FIRST SPLASH');
 
       const dist = e.position.distanceTo(this.playerPos);
       this.sound.playExplosion(Math.max(0.25, 1.1 - dist / 2000));
@@ -2497,6 +2730,14 @@ export class GameEngine {
       this.awardCredits(cr);
       this.combo = Math.min(8, this.combo + 1);
       this.comboTimer = 8.0;
+      this.floatingHits.push({
+        worldPos: e.position.clone().add(new THREE.Vector3(0, 12, 0)),
+        text: `SPLASH +${cr} CR`,
+        color: '#4ef2a1',
+        life: 1.25,
+        maxLife: 1.25
+      });
+      this.killFeed.push({ text: `${e.label} SPLASH (+${pts} PTS)`, color: e.isBoss ? '#f43f5e' : '#38bdf8', life: 4.0 });
       this.showBanner(`${e.label} SPLASH // +${pts} PTS / +${cr} CR`, 1.9);
 
       this.enemyFlameRigs.delete(e.id);
@@ -2537,8 +2778,19 @@ export class GameEngine {
     this.sound.updateEngine(false, 0, false);
     if (this.score > this.save.bestScore) {
       this.save.bestScore = this.score;
-      writeSaveData(this.save);
     }
+    this.save.leaderboard.push({
+      score: this.score,
+      wave: this.wave,
+      jet: this.selectedJet,
+      difficulty: this.save.difficulty,
+      date: new Date().toLocaleDateString()
+    });
+    this.save.leaderboard.sort((a, b) => b.score - a.score);
+    this.save.leaderboard = this.save.leaderboard.slice(0, 5);
+    writeSaveData(this.save);
+    this.callbacks.onSaveChanged(this.save);
+
     this.callbacks.onGameOver({
       reason,
       score: this.score,
@@ -2547,7 +2799,9 @@ export class GameEngine {
       wave: this.wave,
       difficulty: this.save.difficulty,
       kills: { ...this.kills },
-      survivalSec: Math.round(this.survivalSec)
+      survivalSec: Math.round(this.survivalSec),
+      leaderboard: [...this.save.leaderboard],
+      newMedals: [...this.sessionMedals]
     });
   }
 
@@ -2696,7 +2950,9 @@ export class GameEngine {
       sensitivity: this.save.sensitivity,
       gearDeployed: this.gearDeployed,
       weather: this.save.weather,
+      wingmanOrder: this.wingmanOrder,
       cobraReady: this.cobraCooldown <= 0 && this.cobraTimer <= 0,
+      quickStartVisible: this.quickStartTimer > 0,
       bannerMsg: this.bannerMsg
     });
   }
@@ -2739,6 +2995,7 @@ export class GameEngine {
       else if (e.code === 'KeyN') this.toggleMusic();
       else if (e.code === 'KeyO') this.cycleWeather();
       else if (e.code === 'KeyK') this.triggerCobraFlip();
+      else if (e.code === 'KeyZ') this.cycleWingmanOrder();
       else if (e.code === 'KeyI') this.toggleInvertPitch();
       else if (e.code === 'KeyT') this.toggleMouseSteer();
       else if (e.code === 'Tab') {

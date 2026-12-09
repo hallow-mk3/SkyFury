@@ -1,4 +1,4 @@
-import type { DifficultyId, PlayableJetId, UpgradeLevels, WeatherMode } from '../types';
+import type { DifficultyId, LeaderboardEntry, PlayableJetId, UpgradeLevels, WeatherMode } from '../types';
 
 export interface PlayerSaveData {
   credits: number;
@@ -15,6 +15,8 @@ export interface PlayerSaveData {
   totalKills: number;
   sorties: number;
   torpedoesIntercepted: number;
+  medals: string[];
+  leaderboard: LeaderboardEntry[];
 }
 
 const STORAGE_KEY = 'skyfall_carrier_strike_save_v1';
@@ -38,7 +40,9 @@ const DEFAULT_SAVE: PlayerSaveData = {
   bestScore: 0,
   totalKills: 0,
   sorties: 0,
-  torpedoesIntercepted: 0
+  torpedoesIntercepted: 0,
+  medals: [],
+  leaderboard: []
 };
 
 export interface RankInfo {
@@ -91,7 +95,9 @@ export function loadSaveData(): PlayerSaveData {
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
       totalKills: typeof parsed.totalKills === 'number' ? parsed.totalKills : 0,
       sorties: typeof parsed.sorties === 'number' ? parsed.sorties : 0,
-      torpedoesIntercepted: typeof parsed.torpedoesIntercepted === 'number' ? parsed.torpedoesIntercepted : 0
+      torpedoesIntercepted: typeof parsed.torpedoesIntercepted === 'number' ? parsed.torpedoesIntercepted : 0,
+      medals: Array.isArray(parsed.medals) ? parsed.medals : [],
+      leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard.slice(0, 5) : []
     };
   } catch {
     return structuredClone(DEFAULT_SAVE);

@@ -20,10 +20,12 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 - **Multi-Threat Naval & Air Waves** ([src/game/GameEngine.ts](src/game/GameEngine.ts))
   - **Enemy Dogfighters:** `Su-30` and `Su-57` interceptors with contrails and glowing engine plumes
   - **Stealth Bomber Raids:** High-altitude `B-2 Spirit` bombers opening bomb bays to strike the `USS Nimitz`
-  - **Diving Submarines & Surface Torpedoes:** `Type XXI` submarines alternating between surface patrols and periscope dives, firing interceptable surface torpedoes with white wakes
+  - **Coastal Archipelago Islands & SAM Radar Batteries:** 6 volcanic sea-stack islands with shoreline surf halos and destructible coastal `SAM BATTERY` emplacements firing SAMs & AA tracers
+  - **Diving Submarines & Surface Torpedoes:** `Type XXI` submarines alternating between surface patrols and periscope dives with white V-wake foam ribbons and interceptable torpedoes
   - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares, glowing **2.2× Critical Weakpoint Turbines**, and cinematic **Slow-Mo Kill-Cam** splashes
-  - **USS Nimitz (CVN-68) Carrier Strike Group:** Catapult takeoff, illuminated night deck runway lights, glowing hover-rearm beacon ring, 2 flanking wave-riding **Escort Destroyers**, CIWS, and **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
-  - **Allied Wingman (`VIPER-2`):** Friendly `F-22` escort engaging bandits with radio callouts
+  - **USS Nimitz (CVN-68) Carrier Strike Group:** Catapult takeoff, illuminated night deck runway lights, glowing hover-rearm beacon ring, white V-wake ribbons on carrier & 2 flanking **Escort Destroyers**, CIWS, and **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
+  - **Allied Wingman (`VIPER-2`) Tactical Orders (`Z`):** Cycle `ATTACK` / `COVER ME` / `GUARD CARRIER` commands live mid-flight with radio callouts
+  - **Dynamic Wave Contracts, Medals, Floating Damage & Ace Leaderboard:** Per-wave bonus contracts, unlockable Hangar Medals, rising `+CRIT`/`SPLASH` hit popups, G-force vignette, Mach shockwave flash, and Top-5 Sortie High Scores
 
 - **5 Secondary Ordnance Modes + 20mm Vulcan** ([src/assets/OrdnanceBuilder.ts](src/assets/OrdnanceBuilder.ts))
   - `Space` / `LMB`: **20mm Vulcan Rotary Cannon** (magnetic lead assist + HUD lead pipper)
@@ -56,6 +58,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 | **Countermeasure Flares** | `X` or `G` |
 | **Cobra / Immelmann 180° Flip** | `K` |
 | **Cycle Weather / Sky (`TEMPEST / SUNSET / NOON / NIGHT`)** | `O` |
+| **Cycle Wingman Order (`VIPER-2`)** | `Z` (`Attack` / `Cover` / `Carrier`) |
+| **Gamepad / Controller** | Left Stick Steer, `RT` Cannon, `LT` Afterburner, `X` Fire, `Y` Cobra Flip, `LB`/`RB` Weapon/Flares |
 | **Cycle Target** | `Tab` |
 | **8 Camera Views** | `V` or `F1`–`F8` (`Close`, `Wide`, `Cockpit`, `Wingman`, `Top`, `Nose`, `Rear`, `Target Lock`) |
 | **Camera Zoom** | `[` / `]` or `Alt + Mouse Wheel` |

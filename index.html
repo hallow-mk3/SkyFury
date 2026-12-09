@@ -64,6 +64,7 @@
             <div class="tab-bar">
               <button class="tab-btn active" data-tab="specs">AIRCRAFT</button>
               <button class="tab-btn" data-tab="upgrades">UPGRADES</button>
+              <button class="tab-btn" data-tab="records">ACES</button>
               <button class="tab-btn" data-tab="controls">CONTROLS</button>
             </div>
 
@@ -84,16 +85,23 @@
               <div id="upgrade-grid" class="upgrade-list"></div>
             </div>
 
+            <div class="tab-body" id="tab-records">
+              <div class="upg-hint">PILOT MEDALS &amp; TOP 5 SORTIE SCORES</div>
+              <div id="hangar-medals" class="medal-grid"></div>
+              <div id="hangar-lb" class="lb-list"></div>
+            </div>
+
             <div class="tab-body" id="tab-controls">
               <div class="ctrl-list">
-                <div><span>STEERING</span><b>MOUSE / WASD</b></div>
+                <div><span>STEERING / ROLL</span><b>MOUSE / WASD / Q E</b></div>
                 <div><span>BOOST / BRAKE</span><b>SHIFT / CTRL</b></div>
-                <div><span>20MM CANNON</span><b>LMB / SPACE</b></div>
-                <div><span>ORDNANCE (5)</span><b>1-5 / WHEEL</b></div>
-                <div><span>FIRE SECONDARY</span><b>RMB / F</b></div>
+                <div><span>20MM CANNON</span><b>LMB / SPACE / RT</b></div>
+                <div><span>ORDNANCE (5)</span><b>1-5 / WHEEL / LB</b></div>
+                <div><span>FIRE SECONDARY</span><b>RMB / F / X(PAD)</b></div>
                 <div><span>4X SALVO / JDAM</span><b>R / B</b></div>
-                <div><span>FLARES / GEAR</span><b>X / L</b></div>
-                <div><span>COBRA 180° FLIP</span><b>K</b></div>
+                <div><span>FLARES / GEAR</span><b>X / L / RB</b></div>
+                <div><span>COBRA 180° FLIP</span><b>K / Y(PAD)</b></div>
+                <div><span>VIPER-2 ORDER</span><b>Z</b></div>
                 <div><span>SKY / WEATHER</span><b>O</b></div>
                 <div><span>8 CAMERAS</span><b>V / F1-F8</b></div>
                 <div><span>CAM ZOOM</span><b>[ ] / ALT+WHEEL</b></div>
@@ -154,6 +162,7 @@
             <button class="cam-pill" data-cam="target_cam" title="F8">LOCK</button>
           </div>
           <div class="sys-strip">
+            <button id="btn-wingman" class="sys-btn" title="Z Key">VIPER: ATK</button>
             <button id="btn-weather" class="sys-btn" title="O Key">SKY: STORM</button>
             <button id="btn-cobra" class="sys-btn" title="K Key">FLIP: RDY</button>
             <button id="btn-mouse" class="sys-btn">MOUSE: ON</button>
@@ -171,6 +180,16 @@
           <canvas id="radar-canvas"></canvas>
           <div class="radar-cap">RDR 2.8KM</div>
         </div>
+      </div>
+
+      <!-- First-Sortie Quick-Start Bar -->
+      <div id="hud-quickstart" class="quickstart-strip hidden">
+        <span><b>MOUSE / WASD</b> FLY</span>
+        <span><b>SPACE / LMB</b> CANNON</span>
+        <span><b>F / RMB</b> MISSILE</span>
+        <span><b>K</b> 180° COBRA FLIP</span>
+        <span><b>Z</b> VIPER ORDER</span>
+        <span><b>O</b> SKY</span>
       </div>
 
       <!-- Bottom Center: 5-Mode Ordnance Bar -->
@@ -257,6 +276,8 @@
           <div class="debrief-cell"><span>AIR KILLS</span><strong id="go-air">0 / 0</strong></div>
           <div class="debrief-cell"><span>SUBS / TIME</span><strong id="go-subs">0 / 0s</strong></div>
         </div>
+        <div id="go-medals" class="go-medals"></div>
+        <div id="go-leaderboard" class="lb-list compact"></div>
         <div class="modal-actions">
           <button id="relaunch-btn" class="launch-cta">RELAUNCH SORTIE</button>
           <button id="hangar-btn" class="secondary-cta">HANGAR</button>

@@ -69,6 +69,7 @@ const ammoRailEl = document.getElementById('wpn-ammo-railgun')!;
 const weaponSlots = Array.from(document.querySelectorAll<HTMLButtonElement>('.wpn-tab'));
 const camPills = Array.from(document.querySelectorAll<HTMLButtonElement>('.cam-pill'));
 
+const btnWingman = document.getElementById('btn-wingman')!;
 const btnWeather = document.getElementById('btn-weather')!;
 const btnCobra = document.getElementById('btn-cobra')!;
 const btnMouse = document.getElementById('btn-mouse')!;
@@ -76,6 +77,11 @@ const btnInvert = document.getElementById('btn-invert')!;
 const btnMusic = document.getElementById('btn-music')!;
 const btnMute = document.getElementById('btn-mute')!;
 const btnPause = document.getElementById('btn-pause')!;
+const hudQuickstart = document.getElementById('hud-quickstart')!;
+const hangarMedalsEl = document.getElementById('hangar-medals')!;
+const hangarLbEl = document.getElementById('hangar-lb')!;
+const goMedalsEl = document.getElementById('go-medals')!;
+const goLbEl = document.getElementById('go-leaderboard')!;
 
 const ALL_JETS: PlayableJetId[] = ['f22', 'su30', 'su57', 'b2_spirit', 'f22_darkstar', 'su57_ace'];
 let inspectedJet: PlayableJetId = 'f22';
@@ -175,6 +181,22 @@ function renderHangar(save: PlayerSaveData): void {
     upgradeGridEl.appendChild(btn);
   }
 
+  const allMedals = ['FIRST SPLASH', 'BOSS SLAYER', 'SUB HUNTER', 'TRAP ACE', 'CONTRACT PRO', 'CRANKED WARRIOR'];
+  hangarMedalsEl.innerHTML = allMedals
+    .map((m) => `<span class="medal-pill ${save.medals.includes(m) ? '' : 'locked'}">${m}</span>`)
+    .join('');
+
+  if (save.leaderboard.length === 0) {
+    hangarLbEl.innerHTML = '<div class="upg-hint">COMPLETE A SORTIE TO RECORD HIGH SCORES</div>';
+  } else {
+    hangarLbEl.innerHTML = save.leaderboard
+      .map(
+        (e, i) =>
+          `<div class="lb-row"><span>#${i + 1} ${AIRCRAFT_SPECS[e.jet]?.name ?? e.jet}</span><span>W${e.wave} // ${e.score.toLocaleString()}</span></div>`
+      )
+      .join('');
+  }
+
   const isOwned = save.unlockedJets.includes(inspectedJet);
   if (isOwned) {
     launchBtn.classList.remove('unlock-mode');
@@ -244,12 +266,15 @@ const engine = new GameEngine(canvas, hudCanvas, radarCanvas, {
       pill.classList.toggle('active', pill.dataset.cam === s.cameraMode);
     }
 
+    const orderTag = s.wingmanOrder === 'attack' ? 'ATK' : s.wingmanOrder === 'cover' ? 'COV' : 'CVN';
+    btnWingman.textContent = `VIPER: ${orderTag} [Z]`;
     btnWeather.textContent = `SKY: ${s.weather.toUpperCase()}`;
     btnCobra.textContent = s.cobraReady ? 'FLIP [K]: RDY' : 'FLIP: COOL';
     btnMouse.textContent = s.mouseSteer ? 'MOUSE: ON' : 'MOUSE: OFF';
     btnInvert.textContent = s.invertPitch ? 'PITCH: INV' : 'PITCH: STD';
     btnMusic.textContent = s.musicEnabled ? 'MUSIC: ON' : 'MUSIC: OFF';
     btnMute.textContent = s.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+    hudQuickstart.classList.toggle('hidden', !s.quickStartVisible);
 
     if (s.bannerMsg) {
       hudBanner.textContent = s.bannerMsg;
@@ -270,6 +295,16 @@ const engine = new GameEngine(canvas, hudCanvas, radarCanvas, {
     document.getElementById('go-wave')!.textContent = `${DIFFICULTIES[summary.difficulty].label} // W${summary.wave}`;
     document.getElementById('go-air')!.textContent = `${summary.kills.fighters} / ${summary.kills.bombers}`;
     document.getElementById('go-subs')!.textContent = `${summary.kills.submarines} / ${summary.survivalSec}s`;
+
+    goMedalsEl.innerHTML = summary.newMedals
+      .map((m) => `<span class="medal-pill">★ ${m}</span>`)
+      .join('');
+    goLbEl.innerHTML = summary.leaderboard
+      .map(
+        (e, i) =>
+          `<div class="lb-row"><span>#${i + 1} ${AIRCRAFT_SPECS[e.jet]?.name ?? e.jet} (${DIFFICULTIES[e.difficulty]?.label ?? e.difficulty})</span><span>W${e.wave} // ${e.score.toLocaleString()}</span></div>`
+      )
+      .join('');
   },
   onPauseChanged: (paused) => {
     if (paused) pauseUi.classList.add('active');
@@ -343,6 +378,7 @@ document.getElementById('hangar-btn')!.addEventListener('click', () => {
   engine.returnToHangar();
 });
 
+btnWingman.addEventListener('click', () => engine.cycleWingmanOrder());
 btnWeather.addEventListener('click', () => engine.cycleWeather());
 btnCobra.addEventListener('click', () => engine.triggerCobraFlip());
 btnMouse.addEventListener('click', () => engine.toggleMouseSteer());

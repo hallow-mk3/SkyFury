@@ -310,7 +310,39 @@ export const AIRCRAFT_SPECS: Record<PlayableJetId, AircraftSpec> = {
   }
 };
 
-export type EnemyKind = 'su30' | 'su57' | 'b2' | 'submarine';
+export type EnemyKind = 'su30' | 'su57' | 'b2' | 'submarine' | 'sam_site';
+export type WingmanOrder = 'attack' | 'cover' | 'carrier';
+
+export interface FloatingDamage {
+  worldPos: THREE.Vector3;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface KillFeedItem {
+  text: string;
+  color: string;
+  life: number;
+}
+
+export interface ContractState {
+  title: string;
+  kind: 'cannon_kills' | 'missile_hits' | 'heavy_kills' | 'cobra_hits';
+  progress: number;
+  target: number;
+  rewardCr: number;
+  completed: boolean;
+}
+
+export interface LeaderboardEntry {
+  score: number;
+  wave: number;
+  jet: PlayableJetId;
+  difficulty: DifficultyId;
+  date: string;
+}
 
 export interface EnemyEntity {
   id: number;
