@@ -24,7 +24,7 @@ import {
   type WeatherMode
 } from '../types';
 import { applyLiveryTint, createAircraftAnimRig, ModelLibrary, type AircraftAnimRig } from '../assets/ModelLoader';
-import { createJdamMesh, createRocketMesh, createTorpedoMesh } from '../assets/OrdnanceBuilder';
+import { createEscortDestroyerMesh, createJdamMesh, createRocketMesh, createTorpedoMesh } from '../assets/OrdnanceBuilder';
 import { OceanSkyEnvironment } from '../world/Environment';
 import { ParticleSystem } from '../fx/ParticleSystem';
 import { AfterburnerRig } from '../fx/AfterburnerRig';
@@ -92,6 +92,7 @@ export interface GameUICallbacks {
     cameraMode: CameraMode;
     difficulty: DifficultyId;
     muted: boolean;
+    musicEnabled: boolean;
     invertPitch: boolean;
     mouseSteer: boolean;
     sensitivity: number;
@@ -162,6 +163,7 @@ export class GameEngine {
   private ciwsCooldown = 0;
   private carrierWakeTimer = 0;
   private trapCooldown = 0;
+  private escorts: { mesh: THREE.Group; offsetX: number; offsetZ: number; cooldown: number }[] = [];
 
   // Player
   private playerRoot = new THREE.Group();
@@ -343,6 +345,17 @@ export class GameEngine {
     }
     this.carrierPos.set(0, 0, 0);
     this.carrierGroup.position.copy(this.carrierPos);
+
+    // Strike Group Escort Destroyers flanking the USS Nimitz
+    for (const esc of this.escorts) this.scene.remove(esc.mesh);
+    this.escorts = [];
+    for (const [ox, oz] of [[-240, -90], [240, -90]]) {
+      const escMesh = createEscortDestroyerMesh();
+      escMesh.position.set(ox, 0, oz);
+      this.scene.add(escMesh);
+      this.escorts.push({ mesh: escMesh, offsetX: ox, offsetZ: oz, cooldown: Math.random() });
+    }
+    this.sound.setMusicEnabled(this.save.musicEnabled);
   }
 
   public setWeather(mode: WeatherMode): void {
@@ -359,10 +372,18 @@ export class GameEngine {
   }
 
   public setSensitivity(val: number): void {
-    this.save.sensitivity = THREE.MathUtils.clamp(val, 0.25, 1.5);
+    this.save.sensitivity = THREE.MathUtils.clamp(val, 0.35, 1.8);
     writeSaveData(this.save);
     this.callbacks.onSaveChanged(this.save);
     this.emitHudState();
+  }
+
+  public toggleMusic(): boolean {
+    this.save.musicEnabled = !this.save.musicEnabled;
+    this.sound.setMusicEnabled(this.save.musicEnabled);
+    writeSaveData(this.save);
+    this.emitHudState();
+    return this.save.musicEnabled;
   }
 
   public unlockOrSelectJet(jetId: PlayableJetId): boolean {
@@ -460,8 +481,8 @@ export class GameEngine {
     this.effCruiseSpeed = spec.cruiseSpeed * spdMult;
     this.effAfterburner = spec.afterburnerSpeed * spdMult;
     this.effMinSpeed = spec.minSpeed;
-    this.effTurnRate = (0.95 + spec.stats.agility * 0.0055) * agiMult;
-    this.effPitchSpeed = (0.85 + spec.stats.agility * 0.0045) * agiMult;
+    this.effTurnRate = (1.35 + spec.stats.agility * 0.0065) * agiMult;
+    this.effPitchSpeed = (1.25 + spec.stats.agility * 0.006) * agiMult;
     this.effMaxHp = Math.round((spec.maxHp + upg.armor * 30) * diff.playerHpMult);
 
     this.hangarPreviewGroup.visible = false;
@@ -872,6 +893,15 @@ export class GameEngine {
     this.carrierGroup.position.copy(this.carrierPos);
     this.carrierGroup.rotation.x = THREE.MathUtils.lerp(this.carrierGroup.rotation.x, pose.pitch * 0.65, damp);
     this.carrierGroup.rotation.z = THREE.MathUtils.lerp(this.carrierGroup.rotation.z, -pose.roll * 0.55, damp);
+
+    for (const esc of this.escorts) {
+      const ex = this.carrierPos.x + esc.offsetX;
+      const ez = this.carrierPos.z + esc.offsetZ;
+      const ePose = this.env.sampleHullBuoyancy(ex, ez, 0, -1, 48, 7, this.elapsed);
+      esc.mesh.position.set(ex, THREE.MathUtils.lerp(esc.mesh.position.y, ePose.y - 0.8, damp), ez);
+      esc.mesh.rotation.x = THREE.MathUtils.lerp(esc.mesh.rotation.x, ePose.pitch * 0.85, damp);
+      esc.mesh.rotation.z = THREE.MathUtils.lerp(esc.mesh.rotation.z, -ePose.roll * 0.8, damp);
+    }
   }
 
   private updateGameplay(dt: number): void {
@@ -902,6 +932,10 @@ export class GameEngine {
     }
 
     this.updateCarrierCIWS(dt);
+
+    const hasBoss = this.enemies.some((e) => e.isBoss);
+    const musicIntensity = diff.id === 'cranked11' ? 1.5 : hasBoss ? 1.3 : this.enemies.length > 0 ? 0.9 : 0.4;
+    this.sound.updateMusic(true, musicIntensity);
 
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
@@ -1042,6 +1076,30 @@ export class GameEngine {
         this.missiles.splice(threatMissileIdx, 1);
       }
     }
+    // Strike Group Escort Destroyers also fire AA flak at close threats
+    for (const esc of this.escorts) {
+      esc.cooldown -= dt;
+      if (esc.cooldown > 0) continue;
+      const nearThreat = this.enemies.find((e) => !e.isNaval && e.position.distanceTo(esc.mesh.position) < 750);
+      if (nearThreat) {
+        esc.cooldown = 0.65;
+        const start = esc.mesh.position.clone().add(new THREE.Vector3(0, 12, -32));
+        const dir = nearThreat.position.clone().sub(start).normalize();
+        const mat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+        const tracer = new THREE.Mesh(this.bulletGeo, mat);
+        tracer.position.copy(start);
+        tracer.lookAt(nearThreat.position);
+        this.scene.add(tracer);
+        this.projectiles.push({
+          mesh: tracer,
+          position: start,
+          velocity: dir.multiplyScalar(540),
+          fromPlayer: true,
+          damage: 4,
+          life: 1.4
+        });
+      }
+    }
   }
 
   private awardCredits(amount: number): void {
@@ -1092,12 +1150,12 @@ export class GameEngine {
       performance.now() - this.lastMouseMoveTime < 2200
     ) {
       mouseUsed = true;
-      const dead = 0.09;
+      const dead = 0.05;
       const mx = Math.abs(this.mouseNormX) > dead ? Math.sign(this.mouseNormX) * (Math.abs(this.mouseNormX) - dead) / (1 - dead) : 0;
       const my = Math.abs(this.mouseNormY) > dead ? Math.sign(this.mouseNormY) * (Math.abs(this.mouseNormY) - dead) / (1 - dead) : 0;
 
-      turnInput = -Math.sign(mx) * Math.pow(Math.abs(mx), 1.45) * sens;
-      pitchInput = -Math.sign(my) * Math.pow(Math.abs(my), 1.45) * sens * pitchSign;
+      turnInput = -Math.sign(mx) * Math.pow(Math.abs(mx), 1.1) * sens;
+      pitchInput = -Math.sign(my) * Math.pow(Math.abs(my), 1.1) * sens * pitchSign;
     }
 
     let afterburner = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
@@ -1142,11 +1200,10 @@ export class GameEngine {
     while (this.playerPitch <= -Math.PI) this.playerPitch += Math.PI * 2;
 
     if (mouseUsed) {
-      // Mouse steering stays comfortably upright within [-62 deg, +62 deg]
-      this.playerPitch = THREE.MathUtils.clamp(this.playerPitch, -1.08, 1.08);
+      // Mouse steering stays comfortably upright within [-68 deg, +68 deg]
+      this.playerPitch = THREE.MathUtils.clamp(this.playerPitch, -1.18, 1.18);
     } else if (Math.abs(pitchInput) < 0.04 && this.catapultTimer <= 0) {
-      // Auto-stabilizer when hands off pitch:
-      // If past 90 deg (upside down mid-loop), smoothly recover upright toward nearest 0 or +/-2PI!
+      // If upside-down mid-loop and hands-off, recover upright; if upright, hold climb/dive path steadily!
       if (Math.abs(this.playerPitch) > Math.PI * 0.52) {
         const targetUpright = this.playerPitch > 0 ? Math.PI * 2 : -Math.PI * 2;
         if (Math.abs(this.playerPitch) > Math.PI * 0.65) {
@@ -1154,19 +1211,17 @@ export class GameEngine {
         } else {
           this.playerPitch = THREE.MathUtils.lerp(this.playerPitch, 0, dt * 1.8);
         }
-      } else {
-        this.playerPitch = THREE.MathUtils.lerp(this.playerPitch, 0, dt * 0.4);
       }
     }
 
-    // Roll / Bank: Q/E barrel roll, otherwise smooth bank into turn that ALWAYS auto-levels to 0 (upright!)
+    // Sideways / Roll: Q/E glides sideways + barrel rolls, A/D banks cleanly into turns & auto-levels to 0
     if (manualRollInput !== 0) {
       this.playerRoll += manualRollInput * 2.8 * dt;
       while (this.playerRoll > Math.PI) this.playerRoll -= Math.PI * 2;
       while (this.playerRoll <= -Math.PI) this.playerRoll += Math.PI * 2;
     } else {
-      const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.56, -0.68, 0.68);
-      this.playerRoll = THREE.MathUtils.lerp(this.playerRoll, targetBank, 1 - Math.exp(-dt * 7.5));
+      const targetBank = THREE.MathUtils.clamp(this.smoothYawRate * 0.48, -0.68, 0.68);
+      this.playerRoll = THREE.MathUtils.lerp(this.playerRoll, targetBank, 1 - Math.exp(-dt * 8.5));
     }
 
     // Construct orientation strictly as Q = Yaw(Y) * Pitch(X) * Roll(Z) — zero gimbal lock, zero upside-down bugs!
@@ -1178,6 +1233,10 @@ export class GameEngine {
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerQuat);
     const rightNow = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerQuat);
     this.playerPos.addScaledVector(forward, this.playerSpeed * dt);
+    if (manualRollInput !== 0 && this.catapultTimer <= 0) {
+      // Crisp sideways lateral slip when pressing Q (left) or E (right)
+      this.playerPos.addScaledVector(rightNow, -manualRollInput * 58 * dt);
+    }
 
     // Wingtip contrails
     this.contrailTimer += dt;
@@ -2458,6 +2517,7 @@ export class GameEngine {
       cameraMode: this.cameraMode,
       difficulty: this.save.difficulty,
       muted: this.sound.muted,
+      musicEnabled: this.save.musicEnabled,
       invertPitch: this.save.invertPitch,
       mouseSteer: this.save.mouseSteer,
       sensitivity: this.save.sensitivity,
@@ -2501,6 +2561,7 @@ export class GameEngine {
       else if (e.code === 'BracketLeft') this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom - 0.1, 0.65, 1.65);
       else if (e.code === 'BracketRight') this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom + 0.1, 0.65, 1.65);
       else if (e.code === 'KeyM') this.toggleMute();
+      else if (e.code === 'KeyN') this.toggleMusic();
       else if (e.code === 'KeyI') this.toggleInvertPitch();
       else if (e.code === 'KeyT') this.toggleMouseSteer();
       else if (e.code === 'Tab') {

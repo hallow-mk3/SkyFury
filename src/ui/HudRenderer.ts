@@ -431,6 +431,23 @@ export class HudRenderer {
       ctx.restore();
     }
 
+    // 8. Supersonic Afterburner Edge Speed-Lines
+    if (data.afterburner) {
+      const maxR = Math.hypot(cx, cy);
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.22)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2 + Math.sin(time * 7 + i) * 0.04;
+        const pulse = ((time * 4.5 + i * 0.37) % 1);
+        const rInner = maxR * (0.58 + pulse * 0.16);
+        const rOuter = rInner + 48 + pulse * 36;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * rInner, cy + Math.sin(ang) * rInner);
+        ctx.lineTo(cx + Math.cos(ang) * rOuter, cy + Math.sin(ang) * rOuter);
+        ctx.stroke();
+      }
+    }
+
     ctx.restore();
   }
 

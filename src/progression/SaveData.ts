@@ -8,6 +8,7 @@ export interface PlayerSaveData {
   sensitivity: number;
   invertPitch: boolean;
   mouseSteer: boolean;
+  musicEnabled: boolean;
   weather: WeatherMode;
   difficulty: DifficultyId;
   bestScore: number;
@@ -28,9 +29,10 @@ const DEFAULT_SAVE: PlayerSaveData = {
     armor: 0,
     ordnance: 0
   },
-  sensitivity: 0.65,
+  sensitivity: 1.0,
   invertPitch: false,
   mouseSteer: true,
+  musicEnabled: true,
   weather: 'storm',
   difficulty: 'easy',
   bestScore: 0,
@@ -83,6 +85,7 @@ export function loadSaveData(): PlayerSaveData {
       sensitivity: typeof parsed.sensitivity === 'number' ? parsed.sensitivity : DEFAULT_SAVE.sensitivity,
       invertPitch: typeof parsed.invertPitch === 'boolean' ? parsed.invertPitch : DEFAULT_SAVE.invertPitch,
       mouseSteer: typeof parsed.mouseSteer === 'boolean' ? parsed.mouseSteer : DEFAULT_SAVE.mouseSteer,
+      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : DEFAULT_SAVE.musicEnabled,
       weather: parsed.weather ?? DEFAULT_SAVE.weather,
       difficulty: parsed.difficulty ?? DEFAULT_SAVE.difficulty,
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,

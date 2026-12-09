@@ -1,6 +1,8 @@
 # Skyfall: Carrier Strike
 
-A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScript**, **Vite**, and **Electron** — featuring custom GLSL ocean & afterburner shaders, full 360° quaternion flight physics, 6 playable aircraft, 5 ordnance systems, 8 camera views, and a standalone Windows `.exe` build.
+A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScript**, **Vite**, and **Electron** — featuring custom GLSL ocean & afterburner shaders, responsive 360° flight physics, 6 playable aircraft, 5 ordnance systems, 8 camera views, procedural synth music, and a standalone Windows `.exe` build.
+
+> **Play in Browser (GitHub Pages):** `https://hallow-mk3.github.io/SkyFury/` *(enable Pages → Source: GitHub Actions in repo Settings)*
 
 ---
 
@@ -20,7 +22,7 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
   - **Stealth Bomber Raids:** High-altitude `B-2 Spirit` bombers opening bomb bays to strike the `USS Nimitz`
   - **Diving Submarines & Surface Torpedoes:** `Type XXI` submarines alternating between surface patrols and periscope dives, firing interceptable surface torpedoes with white wakes
   - **Ace Bosses (Every 3 Waves):** Crimson-liveried `Su-57 Apex` bosses deploying countermeasure flares against homing missiles
-  - **USS Nimitz (CVN-68) Carrier Ops:** Catapult takeoff, animated radar, automated CIWS flak defense, low-pass rearming, and full **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
+  - **USS Nimitz (CVN-68) Carrier Strike Group:** Catapult takeoff, animated radar, 2 flanking wave-riding **Escort Destroyers** firing AA flak, automated carrier CIWS, low-pass rearming, and full **Arresting-Wire Trap Landings** (`+250 CR` + full repair/rearm)
   - **Allied Wingman (`VIPER-2`):** Friendly `F-22` escort engaging bandits with radio callouts
 
 - **5 Secondary Ordnance Modes + 20mm Vulcan** ([src/assets/OrdnanceBuilder.ts](src/assets/OrdnanceBuilder.ts))
@@ -34,8 +36,8 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 - **Custom Shaders, Buoyancy & Post-Processing** ([src/world/Environment.ts](src/world/Environment.ts), [src/fx/AfterburnerRig.ts](src/fx/AfterburnerRig.ts), [src/fx/CockpitRig.ts](src/fx/CockpitRig.ts))
   - **Radial-Dense Gerstner + 6-Octave Wave Ocean:** Fine triangle density near the carrier/camera fading cleanly to a 9 km horizon, subsurface emerald-teal crest scattering, whitecap foam, 4 theatres (`TEMPEST`, `SUNSET`, `NOON`, `NIGHT`), storm rain, and bobbing navigation light-buoys
   - **4-Point Hull Buoyancy Physics:** Both the `USS Nimitz` and `Type XXI` submarines heave, pitch, and roll on live ocean swells
-  - **GLSL Mach Shock-Diamond Afterburners** aligned to each aircraft's exact exhaust nozzles + **Sonic Vapor Cone** + subtle **UnrealBloomPass** post-processing
-  - **3D Cockpit Canopy Frame & MFDs (`F3`)** + **Procedural Web Audio Synthesizer** ([src/audio/SoundEngine.ts](src/audio/SoundEngine.ts))
+  - **GLSL Mach Shock-Diamond Afterburners** aligned to each aircraft's exact exhaust nozzles + **Sonic Vapor Cone** + **Supersonic HUD Speed-Lines** + subtle **UnrealBloomPass** post-processing
+  - **3D Cockpit Canopy Frame & MFDs (`F3`)** + **Procedural Web Audio SFX & Dynamic Synthwave Combat Music (`N`)** ([src/audio/SoundEngine.ts](src/audio/SoundEngine.ts))
 
 ---
 
@@ -44,7 +46,7 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 | Action | Input |
 |---|---|
 | **Steer / Pitch / Loops** | `Mouse` or `W / S / A / D` / `Arrow Keys` (Hold `W`/`Up` for 360° loops; auto-stabilizer levels wings) |
-| **Barrel Roll** | `Q / E` |
+| **Sideways Slip / Barrel Roll** | `Q / E` |
 | **Afterburner / Airbrake** | `Shift` / `Ctrl` or `C` |
 | **20mm Vulcan Cannon** | `Left Click` or `Space` |
 | **Select Ordnance (1–5)** | `1`–`5` or `Mouse Wheel` |
@@ -53,7 +55,7 @@ A 3D naval air-combat & carrier-defense game built with **Three.js**, **TypeScri
 | **Cycle Target** | `Tab` |
 | **8 Camera Views** | `V` or `F1`–`F8` (`Close`, `Wide`, `Cockpit`, `Wingman`, `Top`, `Nose`, `Rear`, `Target Lock`) |
 | **Camera Zoom** | `[` / `]` or `Alt + Mouse Wheel` |
-| **Landing Gear / Mute / Invert / Mouse Toggle** | `L` / `M` / `I` / `T` |
+| **Gear / Music / Mute / Invert / Mouse** | `L` / `N` / `M` / `I` / `T` |
 | **Pause / Fullscreen** | `Esc` / `F11` (in desktop `.exe`) |
 
 ---

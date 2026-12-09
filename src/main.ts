@@ -71,6 +71,7 @@ const camPills = Array.from(document.querySelectorAll<HTMLButtonElement>('.cam-p
 
 const btnMouse = document.getElementById('btn-mouse')!;
 const btnInvert = document.getElementById('btn-invert')!;
+const btnMusic = document.getElementById('btn-music')!;
 const btnMute = document.getElementById('btn-mute')!;
 const btnPause = document.getElementById('btn-pause')!;
 
@@ -243,6 +244,7 @@ const engine = new GameEngine(canvas, hudCanvas, radarCanvas, {
 
     btnMouse.textContent = s.mouseSteer ? 'MOUSE: ON' : 'MOUSE: OFF';
     btnInvert.textContent = s.invertPitch ? 'PITCH: INV' : 'PITCH: STD';
+    btnMusic.textContent = s.musicEnabled ? 'MUSIC: ON' : 'MUSIC: OFF';
     btnMute.textContent = s.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
 
     if (s.bannerMsg) {
@@ -339,6 +341,7 @@ document.getElementById('hangar-btn')!.addEventListener('click', () => {
 
 btnMouse.addEventListener('click', () => engine.toggleMouseSteer());
 btnInvert.addEventListener('click', () => engine.toggleInvertPitch());
+btnMusic.addEventListener('click', () => engine.toggleMusic());
 btnMute.addEventListener('click', () => engine.toggleMute());
 btnPause.addEventListener('click', () => engine.togglePause());
 
